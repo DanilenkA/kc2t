@@ -188,7 +188,6 @@ condition that closes it.
 | Limitation | Condition to close |
 | --- | --- |
 | The automated install smoke runs without AD; environment-specific acceptance with real AD and Telegram is performed by the administrator. | Run the checklist in [docs/INSTALL.md](INSTALL.md#verification-checklist) end to end in the target environment. |
-| The v0.1.0 candidate is unsigned (`dist/SIGNATURE-BLOCKED`). | Sign `dist/SHA256SUMS` with the release key and verify with `make verify-release`. |
 | The production domain is not chosen; `KC2T_PUBLIC_URL` and the realm attribute `kc2t.forgot.url` are set per installation. | Choose the domain and set `KC2T_PUBLIC_URL=https://<public-host>` in the service environment and `kc2t.forgot.url=https://<public-host>/forgot` in every realm; the provider JAR is domain-independent and needs no rebuild. |
 | `pwdLastSet` is not delegated and `forced_change` is not supported. | Delegate the right, or accept resets without forced change; the reset reports `forced_change: false`. |
 | The database TLS mode depends on the PostgreSQL deployment. | Enable a TLS listener on the database before using an untrusted network. |

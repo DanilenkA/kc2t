@@ -106,16 +106,16 @@ First packaged release: the provider, the service and the repeatable install.
   systemd deployment on one node or two HA nodes with external PostgreSQL,
   Keycloak and a reverse proxy or Cloudflare Tunnel.
 - Release bundle with `MANIFEST.json`, `SHA256SUMS`, forbidden-file checks and
-  optional GPG signing. Internal deployment tooling is not part of the bundle.
+  GPG signing. Internal deployment tooling is not part of the bundle.
 - Provider build and integration tests on Keycloak 26.6.4, 26.7.5, 26.8.1 and
   26.8.2: 62 unit tests and 22 integration tests per version. The 26.6.x line
   needs `theme-resources.ftl` in the theme.
 
-### Candidate
+### Release
 
-- The v0.1.0 candidate is not signed (`dist/SIGNATURE-BLOCKED`) and live
-  acceptance is not completed.
-- Build the final bundle with `make dist` (the provider JAR is
-  domain-independent) and verify it with `make bundle-verify`. Set the realm
+- The v0.1.0 release bundle is signed; verify `SHA256SUMS.sig` with
+  `release-key.asc`.
+- A locally built bundle is produced with `make dist` (the provider JAR is
+  domain-independent) and verified with `make bundle-verify`. Set the realm
   attribute `kc2t.forgot.url=https://<public-host>/forgot` in every realm to
   match `KC2T_PUBLIC_URL=https://<public-host>`.

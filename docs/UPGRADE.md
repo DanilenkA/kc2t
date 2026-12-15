@@ -15,9 +15,10 @@
 
    `MANIFEST.json` lists every file with its hash.
 
-The v0.1.0 candidate is unsigned. `dist/SIGNATURE-BLOCKED` marks it. Do not treat
-the bundle as a signed release until the signature file is replaced by a
-verified signature and `dist/release-key.asc`.
+Release v0.1.0 is signed. Verify `SHA256SUMS.sig` with `release-key.asc` and
+check the archive checksums with `sha256sum -c SHA256SUMS` before unpacking
+(see [README.md](../README.md#release-assets)). After unpacking, check the inner
+`SHA256SUMS` again.
 
 ## Order of a release
 

@@ -6,7 +6,7 @@ it does not depend on portalAWG3 or another management panel. Keycloak remains
 the identity provider and keeps the passwords, roles and browser sessions.
 
 Release: **v0.1.0**. See [CHANGELOG.md](CHANGELOG.md) and the release assets for
-the bundle, checksums and release key.
+the signed bundle, checksums, signature and release key.
 
 Public repository: <https://github.com/DanilenkA/kc2t>.
 
@@ -115,6 +115,26 @@ uses a kc2t theme; `KC2T_PUBLIC_URL` uses the same external hostname. Without
 the attribute the forgot link is hidden. The release bundle contains the
 universal JAR; changing the domain updates `KC2T_PUBLIC_URL` and the realm
 attribute without rebuilding the JAR or running `kc.sh build`.
+
+## Release assets
+
+A release provides `kc2t-v0.1.0-bundle.tar.gz` (and the stable alias
+`kc2t-bundle.tar.gz`), `SHA256SUMS`, `SHA256SUMS.sig` and `release-key.asc`.
+Verify the signed checksums before unpacking:
+
+```bash
+gpg --import release-key.asc
+gpg --verify SHA256SUMS.sig SHA256SUMS
+sha256sum -c SHA256SUMS
+```
+
+Then unpack the archive and verify the files inside:
+
+```bash
+tar -xzf kc2t-v0.1.0-bundle.tar.gz
+cd kc2t-v0.1.0
+sha256sum -c SHA256SUMS
+```
 
 ## Documentation
 
