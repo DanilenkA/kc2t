@@ -43,9 +43,10 @@ rolled out. Apply the migration once on one node before the new binary starts.
 5. Install the provider JAR on each Keycloak node, run `kc.sh build` and restart
    Keycloak one node at a time.
 6. Reconcile the realm manually in the Keycloak console or Admin API: check the
-   `kc2t-spi` execution config, `kc2t-cabinet` redirect URIs, flow bindings and
-   the `kc2t-admin` client in every realm in `KC2T_ALLOWED_REALMS`. Check the
-   login page.
+   `kc2t-spi` execution config, `kc2t-cabinet` redirect URIs, realm-wide
+   `browserFlow=kc2t browser`, the `kc2t.forgot.url` realm attribute, and the
+   `kc2t-admin` client in every realm in `KC2T_ALLOWED_REALMS`. Check the login
+   page.
 
 For a single-node systemd service, step 2 edits `/etc/kc2t/kc2t.env` on the same
 node. On every node keep `KC2T_DB_MIGRATE_ON_START=false` after the one-shot
@@ -76,14 +77,15 @@ features without their tables.
 
 The theme carries its own copies of `login.ftl`, `template.ftl` and
 `theme-resources.ftl`. A Keycloak minor upgrade can change the base templates.
-Compare the copies with the new base, update them, and rebuild the JAR with the
-installation's `KC2T_FORGOT_URL`. The matrix in
+Compare the copies with the new base, update them, and rebuild the JAR with
+`make provider KEYCLOAK_PRIMARY_VERSION=<new>`. The matrix in
 [docs/KEYCLOAK.md](KEYCLOAK.md#version-matrix) is the check that the copies still
 render.
 
-Changing the public domain also requires rebuilding the provider JAR with the
-new `KC2T_FORGOT_URL` and running `kc.sh build` on every Keycloak node; the
-forgot URL is embedded in the JAR and theme.
+The provider JAR is independent of the installation domain. Changing the public
+domain updates `KC2T_PUBLIC_URL` on the service and the realm attribute
+`kc2t.forgot.url` in every realm; it does not require rebuilding the JAR or
+running `kc.sh build`.
 
 ## Rollback
 

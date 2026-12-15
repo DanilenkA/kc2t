@@ -16,12 +16,15 @@ the Telegram binding, the confirmation state and the reset links.
 | PostgreSQL | shared database | challenges, chats, reset links, recovery codes, audit, leases |
 | AD DS 2025 | domain controllers | user profile, `kc2tTelegramId`, group membership, password write |
 | Keycloak | one or two nodes | realm, LDAP federation, OIDC provider for the cabinet, session logout |
-| Reverse proxy | Angie, Cloudflare Tunnel or Cloudflare to Angie | public HTTPS edge for Keycloak and kc2t |
+| Reverse proxy | Angie reverse proxy or Cloudflare Tunnel (`cloudflared`) | public HTTPS edge for Keycloak and kc2t; both paths verified |
 
 The provider and the service talk over HTTP with a shared bearer token. The
 browser never calls the SPI API; it only sees the Keycloak pages and the kc2t
 pages. kc2t does not terminate TLS: it listens on plain HTTP behind a trusted
-proxy or tunnel, and `KC2T_PUBLIC_URL` fixes the external HTTPS origin.
+proxy or tunnel, and `KC2T_PUBLIC_URL` fixes the external HTTPS origin. The
+confirmed deployment scheme sets `browserFlow=kc2t browser` realm-wide and
+`kc2t.forgot.url=https://<public-host>/forgot` in every realm; verified ingress
+paths are an Angie reverse proxy and a Cloudflare Tunnel on one public hostname.
 
 ## Trust boundaries
 
@@ -58,9 +61,10 @@ There is no hidden NAT or DNAT in the product.
    `response_type=code`, `state`, `nonce`, PKCE S256 and `prompt=login`.
 2. kc2t stores the request in a sealed cookie for 10 minutes and redirects to
    Keycloak.
-3. Keycloak runs the `kc2t browser` flow: `auth-cookie` is `ALTERNATIVE` and
-   the `kc2t forms` subflow is `ALTERNATIVE`. Inside `kc2t forms`, the
-   Username Password Form and `kc2t-telegram` are both `REQUIRED`.
+3. The realm-wide `browserFlow` is `kc2t browser`; Keycloak runs that flow:
+   `auth-cookie` is `ALTERNATIVE` and the `kc2t forms` subflow is `ALTERNATIVE`.
+   Inside `kc2t forms`, the Username Password Form and `kc2t-telegram` are both
+   `REQUIRED`.
 4. `kc2t-telegram` calls `POST /api/v1/challenges` with the user login and
    locale. The service checks AD, the configured group (DN in
    `KC2T_AD_GROUP_DN`), the Telegram ID and the activated chat, then queues one

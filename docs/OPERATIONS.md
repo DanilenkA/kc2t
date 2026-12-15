@@ -5,7 +5,9 @@
 Two nodes (`<node-a>`, `<node-b>`) run the same Keycloak distribution, the same
 kc2t binary and the same systemd unit. PostgreSQL is a shared database (for
 example Patroni with one write node). A reverse proxy or Cloudflare Tunnel
-publishes the single public hostname. The service is stateless apart from
+publishes the single public hostname. Deployment is verified both behind an
+Angie reverse proxy and through a Cloudflare Tunnel (`cloudflared`), with
+realm-wide `browserFlow=kc2t browser`. The service is stateless apart from
 PostgreSQL and the shared keys; only the background role is exclusive.
 
 ## Reverse proxy and HTTP HA
@@ -13,7 +15,10 @@ PostgreSQL and the shared keys; only the background role is exclusive.
 Both HTTP nodes are active. Sealed cabinet cookies work on either node because
 both read the same `secret.key`; challenges, audit and lease state live in
 PostgreSQL. Keep `KC2T_PUBLIC_URL` identical on both nodes, with the same single
-hostname in Angie and cloudflared.
+hostname in Angie and cloudflared. The realm attribute `kc2t.forgot.url` in
+every realm must use that same external hostname; changing the public hostname
+updates `KC2T_PUBLIC_URL` on both nodes and the attribute in each realm, without
+rebuilding the provider JAR.
 
 `KC2T_TRUSTED_PROXIES` must contain the actual proxy source CIDRs. Match each
 node's `KC2T_HTTP_ADDR` to its cloudflared origin and firewall an internal bind
@@ -182,9 +187,9 @@ condition that closes it.
 
 | Limitation | Condition to close |
 | --- | --- |
-| Live acceptance on a clean installation with real AD and Telegram is not passed. The install smoke ran without AD. | Run the checklist in [docs/INSTALL.md](INSTALL.md#verification-checklist) end to end. |
+| The automated install smoke runs without AD; environment-specific acceptance with real AD and Telegram is performed by the administrator. | Run the checklist in [docs/INSTALL.md](INSTALL.md#verification-checklist) end to end in the target environment. |
 | The v0.1.0 candidate is unsigned (`dist/SIGNATURE-BLOCKED`). | Sign `dist/SHA256SUMS` with the release key and verify with `make verify-release`. |
-| The production domain is not chosen, so `KC2T_FORGOT_URL` for the final bundle is not fixed. | Choose the domain and rebuild with `make dist KC2T_FORGOT_URL=https://<public-host>/forgot`. |
+| The production domain is not chosen; `KC2T_PUBLIC_URL` and the realm attribute `kc2t.forgot.url` are set per installation. | Choose the domain and set `KC2T_PUBLIC_URL=https://<public-host>` in the service environment and `kc2t.forgot.url=https://<public-host>/forgot` in every realm; the provider JAR is domain-independent and needs no rebuild. |
 | `pwdLastSet` is not delegated and `forced_change` is not supported. | Delegate the right, or accept resets without forced change; the reset reports `forced_change: false`. |
 | The database TLS mode depends on the PostgreSQL deployment. | Enable a TLS listener on the database before using an untrusted network. |
 | `KC2T_DB_MIGRATE_ON_START` must be `false` on both nodes after the one-shot migration. | Keep migrations in the release procedure and run the flag on one node only. |

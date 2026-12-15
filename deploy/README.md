@@ -8,9 +8,11 @@ and the same environment variables:
 - **systemd, two nodes** — two hosts with Keycloak and kc2t each, an external
   PostgreSQL and one public hostname in front of both nodes.
 
-There is no official Docker image or Docker Compose deployment. AD DS,
-PostgreSQL, Keycloak, TLS termination, reverse proxy or tunnel, DNS and
-firewall rules are operated by the infrastructure administrators.
+There is no official Docker image or Docker Compose deployment. The verified
+ingress paths are an Angie reverse proxy and a Cloudflare Tunnel (`cloudflared`);
+both use one public hostname and the realm-wide `browserFlow=kc2t browser`. AD DS,
+PostgreSQL, Keycloak, TLS termination, ingress, DNS and firewall rules are
+operated by the infrastructure administrators.
 
 `env.example` lists every environment variable the service reads, with the
 defaults and the file-based alternative for each secret. The full installation
@@ -29,18 +31,19 @@ details are in [docs/REVERSE-PROXY.md](../docs/REVERSE-PROXY.md).
 | Telegram bot | BotFather | token, domain bound to the Mini App, menu button |
 | Reverse proxy | Angie or Cloudflare Tunnel | one public hostname for kc2t |
 
-The public forgotten-password URL is embedded in the provider JAR at build
-time. Build the bundle for the installation domain:
+The provider JAR is independent of the installation domain: install the same
+`keycloak/kc2t-provider.jar` in any Keycloak and configure the public forgot
+URL per realm with the realm attribute `kc2t.forgot.url`. Set it to
+`https://<public-host>/forgot`, the same external hostname as `KC2T_PUBLIC_URL`.
+A manually created realm sets it in the Realm settings → Attributes tab or
+through the Admin API (see
+[docs/KEYCLOAK.md](../docs/KEYCLOAK.md#the-artifact)). Without the attribute
+the login page hides the forgot link.
 
 ```bash
-make dist KC2T_FORGOT_URL=https://<public-host>/forgot
+make dist
 make bundle-verify
 ```
-
-`make provider` without `KC2T_FORGOT_URL` uses the neutral
-`https://kc2t.example.com/forgot` placeholder for source builds and tests.
-Changing the domain later requires rebuilding the JAR and running `kc.sh build`
-on each Keycloak node.
 
 ## Form A: systemd, single node
 
@@ -84,8 +87,10 @@ on each Keycloak node.
    ```
 
 5. Create the realm, the flow, the clients and the LDAP federation as described
-   in [docs/INSTALL.md](../docs/INSTALL.md#5-realm). Install the theme and check
-   the login page, `/forgot` and `/tma` through the proxy.
+   in [docs/INSTALL.md](../docs/INSTALL.md#5-realm). Set the realm-wide
+   `browserFlow=kc2t browser` and the realm attribute
+   `kc2t.forgot.url=https://<public-host>/forgot`, install the theme and check
+   the login page, `/forgot` and `/tma` through the proxy or tunnel.
 
 6. Enable the public route. With a loopback listener use the default
    `KC2T_HTTP_ADDR=127.0.0.1:8080` and point the local proxy or cloudflared at
@@ -135,16 +140,18 @@ has one holder at a time.
    and use one `service_url` that resolves from both Keycloak nodes. See
    [docs/REVERSE-PROXY.md](../docs/REVERSE-PROXY.md#spi-service-url-and-two-keycloak-nodes).
 
-4. Front the two nodes with one public hostname. Example Angie and cloudflared
-   configurations are in `deploy/angie/kc2t.conf.example` and
+4. Front the two nodes with one public hostname through an Angie reverse proxy
+   or a Cloudflare Tunnel (`cloudflared`); both ingress paths are verified.
+   Example configurations are in `deploy/angie/kc2t.conf.example` and
    `deploy/cloudflared/config.yml.example`. Set `KC2T_TRUSTED_PROXIES` to the
    actual proxy source CIDRs; bare addresses are rejected. Do not enable
    `KC2T_TRUST_PROXY` for a new installation.
 
 5. Reconcile the realm on both nodes (the database and Infinispan carry the
-   Keycloak sessions). Keep `browserFlow=browser` for a shared realm and bind
-   `kc2t browser` per client, or use a dedicated `kc2t` realm as described in
-   [docs/INSTALL.md](../docs/INSTALL.md#5-realm).
+   Keycloak sessions). The confirmed scheme sets the realm-wide
+   `browserFlow=kc2t browser` and does not use client-level flow overrides; set
+   `kc2t.forgot.url=https://<public-host>/forgot` in every realm as described
+   in [docs/INSTALL.md](../docs/INSTALL.md#5-realm).
 
 ## Files and modes (systemd form)
 

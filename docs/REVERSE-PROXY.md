@@ -1,9 +1,13 @@
 # Reverse proxy and public ingress
 
-kc2t has one public origin: `https://kc2t.example.com`. The same hostname works
-for direct access, Angie, cloudflared and Cloudflare to Angie. Do not create a
-separate hostname for each ingress path. `KC2T_PUBLIC_URL` fixes the external
-scheme and authority; kc2t does not build reset or cabinet links from `Host` or
+kc2t has one public origin: `https://kc2t.example.com`. The verified deployment
+paths are an Angie reverse proxy and a Cloudflare Tunnel (`cloudflared`); both
+publish the same hostname and were tested with the same `KC2T_PUBLIC_URL`,
+trusted-proxy policy, realm-wide `browserFlow=kc2t browser` and
+`kc2t.forgot.url` realm attribute. Direct origin access and Cloudflare to Angie
+remain documented variants, not separate hostnames. Do not create a separate
+hostname for each ingress path. `KC2T_PUBLIC_URL` fixes the external scheme and
+authority; kc2t does not build reset or cabinet links from `Host` or
 `X-Forwarded-Host`, and `X-Forwarded-Proto` does not change the canonical
 origin. kc2t itself does not terminate TLS; it listens on plain HTTP behind the
 trusted proxy or tunnel.
@@ -11,6 +15,18 @@ trusted proxy or tunnel.
 The examples are [deploy/angie/kc2t.conf.example](../deploy/angie/kc2t.conf.example)
 and [deploy/cloudflared/config.yml.example](../deploy/cloudflared/config.yml.example).
 Addresses in this document are RFC 5737 documentation addresses.
+
+## Verified ingress schemes
+
+- **Angie reverse proxy** — Angie terminates TLS for the single public hostname
+  and proxies to both kc2t nodes (active/active upstream).
+- **Cloudflare Tunnel** — `cloudflared` publishes the same public hostname to
+  each node's `KC2T_HTTP_ADDR`; TLS terminates at Cloudflare's edge.
+
+Both schemes use one hostname for Keycloak and kc2t, identical
+`KC2T_PUBLIC_URL` on all nodes, `kc2t.forgot.url=https://<public-host>/forgot`
+in every realm, and only the actual proxy or connector sources in
+`KC2T_TRUSTED_PROXIES`.
 
 ## Listener contract
 
@@ -196,8 +212,8 @@ an epoch. A lost lease stops background work; it does not make HTTP passive.
 Keycloak active/active uses Infinispan/JGroups and its shared database. Its SSO
 session is separate from the kc2t sealed cabinet session. A live Keycloak SSO
 cookie may skip a repeated Telegram challenge; `prompt=login` forces a fresh
-one. Bind the kc2t browser flow to the required clients rather than changing the
-realm-wide flow.
+one. The confirmed and tested scheme sets `browserFlow=kc2t browser` realm-wide
+in the realm; `prompt=login` still forces a fresh challenge when required.
 
 kc2t has no data plane. Data VIP, keepalived, NAT shim and WireGuard failover do
 not belong to this deployment.

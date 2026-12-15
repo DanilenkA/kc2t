@@ -107,19 +107,21 @@ Install Keycloak 26.6.4 to 26.8.2 from the official archive. The service needs:
 - HTTPS at the public hostname through a reverse proxy or tunnel;
 - a writable `providers/` directory and `bin/kc.sh`.
 
-Build the provider JAR for the installation domain:
+Build the provider JAR (one artifact for every installation):
 
 ```bash
-make provider KC2T_FORGOT_URL=https://<public-host>/forgot
+make provider
 # or build and package the bundle in one go:
-make dist KC2T_FORGOT_URL=https://<public-host>/forgot
+make dist
 ```
 
-`KC2T_FORGOT_URL` is embedded into the login theme at build time and must be the
-public forgot page. The Maven default `https://kc2t.example.com/forgot` is only
-a neutral placeholder for source builds and tests. `make dist` requires an
-explicit URL and fails without it. Changing the public domain later requires
-rebuilding the JAR and running `kc.sh build` on every Keycloak node.
+The JAR is independent of the installation domain. The login page reads the
+public forgot URL from the realm attribute `kc2t.forgot.url`; set it after
+creating the realm (section 5) to `https://<public-host>/forgot`, the same
+external hostname as `KC2T_PUBLIC_URL`. Without the attribute the forgot link
+is hidden: there is no default domain. Changing the public domain updates
+`KC2T_PUBLIC_URL` and the realm attribute; it does not require rebuilding the
+JAR or running `kc.sh build`.
 
 Install the JAR and rebuild the distribution:
 
@@ -247,21 +249,32 @@ the transport peer address and all clients share one rate-limit bucket.
 ## 5. Realm
 
 The realm can be created in the console or from the reference template
-`deploy/keycloak/kc2t-realm.json.tmpl`. For a shared realm, keep
-`browserFlow=browser` and bind `kc2t browser`
-to the selected clients only. A dedicated `kc2t` realm may bind the flow
-realm-wide as the template does.
+`deploy/keycloak/kc2t-realm.json.tmpl`. The confirmed and tested scheme sets
+the realm-wide `browserFlow=kc2t browser` in every realm that uses kc2t; the
+template does that. No client-level flow overrides are required. Every
+browser-flow client in that realm then uses the kc2t flow.
 
 | Object | Setting |
 | --- | --- |
 | Realm | `kc2t`, SSL required `external`, brute-force protection on, access token 600 s |
 | Localisation | enabled, `ru` and `en`, default `ru` |
 | Theme | `kc2t` or `kc2t-v2` (per realm) |
+| Realm attribute | `kc2t.forgot.url` = `https://<public-host>/forgot`, the same external hostname as `KC2T_PUBLIC_URL`; set it in every realm. Without the attribute the login page hides the forgot link. |
 | Flow `kc2t browser` | top level: `auth-cookie` `ALTERNATIVE`, subflow `kc2t forms` `ALTERNATIVE` |
 | Subflow `kc2t forms` | `Username Password Form` `REQUIRED` and `kc2t-telegram` `REQUIRED` with config `kc2t-spi` |
-| Client `kc2t-cabinet` | confidential, standard flow, PKCE S256, redirect `<public-host>/auth/callback`, logout redirect `<public-host>/*`; browser flow override `kc2t browser` |
+| Client `kc2t-cabinet` | confidential, standard flow, PKCE S256, redirect `<public-host>/auth/callback`, logout redirect `<public-host>/*` |
 | Clients `kc2t-admin` | confidential, service account with `view-users`, `query-users`, `manage-users`, present in every realm listed in `KC2T_ALLOWED_REALMS` |
 | LDAP federation | read-only, `ldaps://<dc-host>:636`, filter `(memberOf=<KC2T_AD_GROUP_DN>)`, users under the base DN |
+
+Set `kc2t.forgot.url` in every realm that uses a kc2t theme: in the Keycloak
+Admin Console in the Realm settings → Attributes tab, or through the Admin API
+by updating the realm representation's `attributes["kc2t.forgot.url"]` (the
+exact request is in [docs/KEYCLOAK.md](KEYCLOAK.md#the-artifact)). Use
+`https://<public-host>/forgot` with the same external hostname as
+`KC2T_PUBLIC_URL`. If the attribute is missing or blank, the login page hides
+the forgot link; the JAR has no default domain. The change takes effect on the
+next page render without rebuilding the JAR, running `kc.sh build` or restarting
+Keycloak.
 
 The top-level `auth-cookie` and `kc2t forms` entries are `ALTERNATIVE`, so a
 live SSO cookie can skip the password and Telegram steps. Inside `kc2t forms`,
@@ -269,11 +282,12 @@ the password form and `kc2t-telegram` are `REQUIRED`: both run when that subflow
 is selected. Do not make `kc2t forms` `REQUIRED` next to `auth-cookie`: that
 disables SSO and forces the password and Telegram steps on every authorize.
 
-Bind the flow on the client (`Client details → Advanced → Authentication flow
-overrides → Browser flow`) when the realm serves other clients. Leave the realm
-`browserFlow` at `browser` so other clients keep the stock flow. The cabinet
-sends `prompt=login` on every authorization request, so a live SSO cookie cannot
-skip the Telegram step for `kc2t-cabinet`.
+Set `browserFlow` to `kc2t browser` realm-wide (`Realm settings → Authentication
+→ Browser flow`). The reference template sets it in the realm representation.
+No client-level overrides are needed; a client that must keep the stock
+Keycloak flow belongs in a separate realm. The cabinet sends `prompt=login` on
+every authorization request, so a live SSO cookie cannot skip the Telegram step
+for `kc2t-cabinet`.
 
 Multi-realm operation:
 
@@ -281,7 +295,8 @@ Multi-realm operation:
   realms the public reset pages and `kc2tctl` accept. The default realm is
   always allowed.
 - The forgot link carries the realm (`/forgot?realm=<realm>`), and `kc2tctl
-  reset-password --realm <realm>` targets one allowed realm. Logout after the
+  reset-password --realm <realm>` targets one allowed realm. Each realm that
+  uses a kc2t theme sets its own `kc2t.forgot.url` attribute. Logout after the
   reset goes to the realm that owns the reset, so each allowed realm needs its
   own `kc2t-admin` service-account client with `view-users`, `query-users` and
   `manage-users`.
@@ -307,16 +322,18 @@ Multi-realm operation:
 
 Follow [docs/TELEGRAM.md](TELEGRAM.md): create the bot, write the token, bind the
 Mini App domain in BotFather, press Start once with a test user. Publish
-`<KC2T_PUBLIC_URL>` to the service and the Keycloak hostname to Keycloak in the
-proxy or tunnel. Use one public hostname for kc2t across direct, Angie and
-Cloudflared paths; do not create a separate ingress hostname.
+`<KC2T_PUBLIC_URL>` to the service and the Keycloak hostname to Keycloak.
+Deployment is verified through both an Angie reverse proxy and a Cloudflare
+Tunnel (`cloudflared`), using one public hostname for Keycloak and kc2t across
+both paths; do not create a separate ingress hostname.
 
 ## Compatibility matrix
 
 The provider is built and tested against every version below. The integration
 test installs the JAR into the real image, imports the realm and flow, and drives
-the whole login: login page with the `kc2t` theme and the forgot link, waiting
-page, rate-limited page, recovery form, `pending → approved → success`.
+the whole login: login page with the `kc2t` theme and the configured forgot link,
+the hidden link without the attribute, waiting page, rate-limited page, recovery
+form, `pending → approved → success`.
 
 | Keycloak | Build | Provider and flow | Login page and theme | Recovery and rate limit | Verdict |
 | --- | --- | --- | --- | --- | --- |
@@ -325,8 +342,8 @@ page, rate-limited page, recovery form, `pending → approved → success`.
 | 26.8.1 | pass | pass | pass | pass | supported, primary |
 | 26.8.2 | pass | pass | pass | pass | supported |
 
-Each version runs the provider unit and integration suites: 59 unit tests and
-20 integration tests per version. `/tma` is rendered by the service, not by
+Each version runs the provider unit and integration suites: 62 unit tests and
+22 integration tests per version. `/tma` is rendered by the service, not by
 Keycloak: its HTML does not depend on the Keycloak version. The install smoke
 checks it once per installation (`curl -fsS http://127.0.0.1:8080/tma`).
 
@@ -339,8 +356,9 @@ with `TemplateNotFoundException`. The copy is part of the theme and is inert on
 
 1. `systemctl is-active kc2t` and `/readyz` answers 200.
 2. `kc2tctl lease telegram-poller` names one node.
-3. The login page shows the chosen `kc2t` theme and the forgot link with the
-   realm.
+3. The login page shows the chosen `kc2t` theme and, when the realm attribute
+   `kc2t.forgot.url` is set, the forgot link with the realm; a realm without the
+   attribute hides the link instead of showing a foreign domain.
 4. A login with a test user delivers one Telegram message and completes.
 5. `/forgot` sends a message and follows `pending → sent`; the link resets the
    password.

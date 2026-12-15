@@ -58,7 +58,8 @@ them, rotate the value.
 | Multi-realm reset does not log out sessions of another realm | that realm has no `kc2t-admin` service account or lacks `view-users`/`query-users`/`manage-users` | create `kc2t-admin` in every realm listed in `KC2T_ALLOWED_REALMS` with those roles and the configured secret |
 | `not_configured` page | the execution has no `kc2t-spi` configuration | set the execution config in the Keycloak console or re-import the realm template |
 | wrong `service_url` in a two-node realm | one execution config is shared by both Keycloak nodes | use `service_url=http://127.0.0.1:8090` on both nodes with `KC2T_HTTP_ADDR=0.0.0.0:8090` and firewall to loopback and Angie, or another documented layout in [docs/REVERSE-PROXY.md](REVERSE-PROXY.md#spi-service_url-and-two-keycloak-nodes) |
-| wrong forgot host in the theme | the JAR was built with the neutral example URL or another domain | rebuild the JAR with `KC2T_FORGOT_URL=https://<public-host>/forgot` and run `kc.sh build` |
+| the forgot link is missing on the login page | the realm attribute `kc2t.forgot.url` is missing or blank | set `kc2t.forgot.url` to `https://<public-host>/forgot` in that realm (Keycloak Console or Admin API, see [docs/KEYCLOAK.md](KEYCLOAK.md#the-artifact)); no JAR rebuild or restart is needed |
+| the forgot link opens the wrong host | `kc2t.forgot.url` points at another domain or differs from `KC2T_PUBLIC_URL` | set `kc2t.forgot.url` and `KC2T_PUBLIC_URL` to the same external hostname (`https://<public-host>/forgot` and `https://<public-host>`); edit the realm attribute, no rebuild needed |
 
 ### provider-service-token
 

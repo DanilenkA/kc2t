@@ -67,10 +67,12 @@ portalAWG3 `https://kc.example.com/realms/<realm>`.
   `/forgot`, `kc2tctl reset-password --realm` и закрытие сессий. Это не список
   OIDC-issuer. Issuer портала остаётся
   `https://kc.example.com/realms/<realm>`.
-- `browserFlow=browser` остаётся realm-wide значением по умолчанию.
-- Flow `kc2t browser` назначается клиентам `kc2t-cabinet` и `portalawg3` через
-  `authenticationFlowBindingOverrides`. Остальные клиенты realm, включая PVE и
-  DNS, override не получают. Менять realm-wide `browserFlow` ради портала нельзя.
+- Подтверждённая и проверенная схема — realm-wide `browserFlow=kc2t browser` в
+  каждом realm, где используется kc2t. Шаблон
+  `deploy/keycloak/kc2t-realm.json.tmpl` задаёт `browserFlow: "kc2t browser"`;
+  client-level `authenticationFlowBindingOverrides` не требуются и в проверенной
+  схеме не используются. Все клиенты browser flow этого realm проходят flow
+  kc2t; клиенту, которому нужен stock flow Keycloak, нужен отдельный realm.
 - В flow `auth-cookie` и subflow `kc2t forms` находятся на одном уровне как
   `ALTERNATIVE`; внутри subflow `Username Password Form` и `kc2t-telegram` —
   `REQUIRED`. Живая SSO cookie пропускает Telegram; `prompt=login` требует
@@ -202,7 +204,8 @@ AD DS — источник привязки Telegram и её отзыва. `kc2t
 2. AD DS: атрибут `kc2tTelegramId`, ролевые группы `awg3porta_*`, обязательная
    группа доступа к kc2t.
 3. Keycloak: клиенты `portalawg3` и `kc2t-cabinet`, мапперы, `acr.loa.map`,
-   client-level flow bindings. Realm-wide `browserFlow` не менять.
+   realm-wide `browserFlow=kc2t browser` (подтверждённая схема, без
+   client-level overrides) и `kc2t.forgot.url` в каждом realm.
 4. kc2t: realm и allowlist, доверенные proxy, flow, тема; проверить `/readyz` и
    discovery.
 5. portalAWG3: конфигурация из раздела 3; миграция портала отдельным шагом.
@@ -212,7 +215,9 @@ AD DS — источник привязки Telegram и её отзыва. `kc2t
 ## 5. Reset, recovery и кабинет
 
 - `/forgot` и `/reset/` обслуживает kc2t, не Keycloak. Ссылка «Забыли пароль?»
-  на странице входа Keycloak ведёт на `/forgot?realm=<realm>` (тема kc2t).
+  на странице входа Keycloak ведёт на `<kc2t.forgot.url>?realm=<realm>` (тема
+  kc2t); атрибут realm `kc2t.forgot.url` задаётся в каждом realm, без него
+  ссылка скрыта.
 - Reset учитывает `?realm=<realm>`; realm сохраняется в sealed reference,
   `password_resets`, rate limits, audit и закрытии сессий. `/forgot/wait?ref=...`
   показывает `pending`, `sent` или `expired` через `<meta refresh>` без
@@ -246,17 +251,20 @@ AD DS — источник привязки Telegram и её отзыва. `kc2t
 
 ## 6. Reverse proxy, Cloudflare Tunnel и доверенные proxy
 
-Три основных пути к kc2t:
+Проверенные пути развёртывания — Angie reverse proxy и Cloudflare Tunnel
+(cloudflared). Оба работают с одним публичным hostname, одинаковым
+`KC2T_PUBLIC_URL` на нодах, realm-wide `browserFlow=kc2t browser` и атрибутом
+`kc2t.forgot.url` в каждом realm.
 
-| Путь | Как устроен |
-| --- | --- |
-| direct origin | HTTP на адрес ноды `<node-ip>:8090` |
-| Angie | `https://kc2t.example.com` → upstream оба узла `:8090` |
-| Cloudflare Tunnel | публичный `https://kc2t.example.com` → cloudflared на ноде → origin ноды |
-| Cloudflare → Angie | публичный hostname → Angie → узлы; только если такая цепочка настроена |
+| Путь | Как устроен | Статус |
+| --- | --- | --- |
+| Angie | `https://kc2t.example.com` → upstream оба узла `:8090` | подтверждён и проверен |
+| Cloudflare Tunnel | публичный `https://kc2t.example.com` → cloudflared на ноде → origin ноды | подтверждён и проверен |
+| direct origin | HTTP на адрес ноды `<node-ip>:8090` | диагностический origin-доступ |
+| Cloudflare → Angie | публичный hostname → Angie → узлы; только если такая цепочка настроена | условный вариант |
 
 Cloudflare → Angie — условный вариант. Не заявляйте его подтверждённым, если
-цепочка не настроена; по умолчанию достаточно трёх путей выше.
+цепочка не настроена.
 
 Пример модели:
 
@@ -359,11 +367,13 @@ Client IP:
       выполнен в том же realm, форма не раскрывает наличие пользователя.
 - [ ] Recovery: старый набор отозван после regeneration, новый код работает один
       раз, lockout срабатывает после пяти ошибок.
-- [ ] Proxy/HA: spoofed headers от untrusted peer игнорируются, POST не
-      дублируется, rolling stop и передача lease не оставляют два poller, обе
-      ноды обслуживают кабинет.
-- [ ] Права и изоляция: admin, operator и user получают свои роли, PVE и DNS не
-      получают kc2t flow, повторный запуск конфигурации не даёт drift.
+- [ ] Proxy/HA: Angie и Cloudflare Tunnel (cloudflared) обслуживают один
+      публичный hostname; spoofed headers от untrusted peer игнорируются, POST
+      не дублируется, rolling stop и передача lease не оставляют два poller,
+      обе ноды обслуживают кабинет.
+- [ ] Права и изоляция: admin, operator и user получают свои роли; realm-wide
+      `browserFlow=kc2t browser` и `kc2t.forgot.url` заданы; повторный запуск
+      конфигурации не даёт drift.
 
 | Симптом | Первая проверка | Документ |
 | --- | --- | --- |

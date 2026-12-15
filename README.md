@@ -35,11 +35,18 @@ Password reset page served by kc2t:
 | PostgreSQL | challenges, chats, reset links, recovery codes, audit and leases |
 | AD DS 2025 | profile, `kc2tTelegramId`, group membership, password reset and change |
 | Keycloak 26.6.4–26.8.2 | realm, LDAP federation, OIDC cabinet, session logout |
-| Reverse proxy | Angie or Cloudflare Tunnel on one public HTTPS hostname |
+| Reverse proxy | Angie reverse proxy or Cloudflare Tunnel (`cloudflared`); both verified on one public HTTPS hostname |
 
 The service does not terminate TLS. It listens on plain HTTP behind a trusted
 proxy or tunnel; `KC2T_PUBLIC_URL` fixes the external HTTPS origin used in
 reset and cabinet links.
+
+The verified deployment scheme uses one public HTTPS hostname and the
+realm-wide `browserFlow=kc2t browser` setting in every realm that uses kc2t.
+Deployment is verified both behind an Angie reverse proxy and through a
+Cloudflare Tunnel (`cloudflared`); both paths use the same hostname for
+Keycloak and kc2t, the same `KC2T_PUBLIC_URL`, and the same realm attribute
+`kc2t.forgot.url`.
 
 ## What kc2t provides
 
@@ -82,8 +89,9 @@ as with other Keycloak modules and identity-provider components:
 - PostgreSQL, its storage, backup, availability and TLS policy;
 - Keycloak installation, its database, cluster/Infinispan configuration,
   realm and client settings;
-- the public hostname, DNS, TLS certificates, reverse proxy (Angie) or
-  Cloudflare Tunnel, trusted proxy CIDRs and host firewall;
+- the public hostname, DNS, TLS certificates, the chosen ingress (verified
+  paths: Angie reverse proxy or Cloudflare Tunnel), trusted proxy CIDRs and
+  host firewall;
 - the Telegram bot, its domain binding, token storage and BotFather settings;
 - operating-system users, secret-file permissions, systemd units and backups
   of `secret.key` and `recovery-code.key`.
@@ -100,11 +108,13 @@ as with other Keycloak modules and identity-provider components:
    run the verification checklist in
    [docs/INSTALL.md](docs/INSTALL.md#verification-checklist).
 
-The login theme embeds the public forgot-password URL at build time. The
-bundle sample `kc2t-provider.jar` uses `https://kc2t.example.com/forgot`; for a
-production domain, rebuild the JAR with
-`make dist KC2T_FORGOT_URL=https://<public-host>/forgot` (or use the release
-archive built for your host) and run `kc.sh build` on each Keycloak node.
+The provider JAR is independent of the installation domain. The login page
+reads the public forgot-password URL from the realm attribute
+`kc2t.forgot.url`, set to `https://<public-host>/forgot` in every realm that
+uses a kc2t theme; `KC2T_PUBLIC_URL` uses the same external hostname. Without
+the attribute the forgot link is hidden. The release bundle contains the
+universal JAR; changing the domain updates `KC2T_PUBLIC_URL` and the realm
+attribute without rebuilding the JAR or running `kc.sh build`.
 
 ## Documentation
 

@@ -44,6 +44,11 @@ Password reset page:
 
 The supported deployment shape is the kc2t service on Linux with systemd,
 single-node or two-node HA. The public product has no official Docker image or
-Docker Compose deployment. The administrator provides and operates AD DS and
-LDAPS, PostgreSQL, Keycloak, the public hostname, TLS termination, Angie or
-Cloudflare Tunnel, DNS, firewall rules, backups and the Telegram bot.
+Docker Compose deployment. The confirmed and tested authentication scheme is
+the realm-wide `browserFlow=kc2t browser`; the verified ingress paths are an
+Angie reverse proxy and a Cloudflare Tunnel (`cloudflared`), both on the same
+public HTTPS hostname.
+
+The administrator provides and operates AD DS and LDAPS, PostgreSQL, Keycloak,
+the public hostname, TLS termination, the ingress, DNS, firewall rules, backups
+and the Telegram bot.

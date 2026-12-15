@@ -14,9 +14,18 @@
   without query or fragment, trailing slash normalized; missing value stops the
   service with an error naming the variable), and the built-in default domain
   is removed.
-- The provider forgot URL is neutral (`https://kc2t.example.com/forgot`) in
-  source builds; `make dist` requires an explicit `KC2T_FORGOT_URL`, and
+- The provider JAR is domain-independent: the login themes read the realm
+  attribute `kc2t.forgot.url` at render time and hide the forgot link when it
+  is missing, instead of embedding a build-time URL. `KC2T_FORGOT_URL` is
+  removed from Maven and the Makefile; `make dist` no longer requires it, and
   `make bundle-verify` verifies an existing `dist/` without rebuilding it.
+- The bundle verifier extracts the JAR themes and checks for the runtime realm
+  expression; it rejects a build-time placeholder, `example.com`, a concrete
+  domain or the old `kc2tForgotUrl` property.
+- The provider matrix now runs 62 unit tests and 22 integration tests per
+  Keycloak version, covering the runtime forgot URL on both themes, multi-realm
+  isolation, runtime Admin API updates and the hidden link without the realm
+  attribute.
 - The release bundle and product documentation exclude internal deployment
   tooling; product docs cover systemd single-node and systemd two-node HA
   deployments, Angie/Cloudflared, listener/SPI contracts, multi-realm operation
@@ -30,8 +39,10 @@
   adds the pages to an existing branding theme, and a theme without them gets a
   working fallback page instead of a 500.
 - `kc2t forms` is `ALTERNATIVE`, so a live SSO cookie skips the password and
-  Telegram steps. Bind the flow per client by default; keep the realm-wide
-  `browserFlow` at `browser` in a shared realm.
+  Telegram steps. The confirmed and tested deployment scheme sets `browserFlow`
+  to `kc2t browser` realm-wide in every realm that uses kc2t; no client-level
+  overrides are required. Deployment is verified through an Angie reverse proxy
+  and a Cloudflare Tunnel (`cloudflared`) on one public hostname.
 - `/forgot`, `/forgot/wait`, `/reset/{token}` and the result page share the
   cabinet layout: the stylesheet, the card, the notice and error styles.
 
@@ -97,13 +108,14 @@ First packaged release: the provider, the service and the repeatable install.
 - Release bundle with `MANIFEST.json`, `SHA256SUMS`, forbidden-file checks and
   optional GPG signing. Internal deployment tooling is not part of the bundle.
 - Provider build and integration tests on Keycloak 26.6.4, 26.7.5, 26.8.1 and
-  26.8.2: 59 unit tests and 20 integration tests per version. The 26.6.x line
+  26.8.2: 62 unit tests and 22 integration tests per version. The 26.6.x line
   needs `theme-resources.ftl` in the theme.
 
 ### Candidate
 
 - The v0.1.0 candidate is not signed (`dist/SIGNATURE-BLOCKED`) and live
   acceptance is not completed.
-- Build the final bundle with an explicit
-  `make dist KC2T_FORGOT_URL=https://<public-host>/forgot` and verify it with
-  `make bundle-verify`.
+- Build the final bundle with `make dist` (the provider JAR is
+  domain-independent) and verify it with `make bundle-verify`. Set the realm
+  attribute `kc2t.forgot.url=https://<public-host>/forgot` in every realm to
+  match `KC2T_PUBLIC_URL=https://<public-host>`.

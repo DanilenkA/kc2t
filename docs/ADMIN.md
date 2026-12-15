@@ -29,7 +29,7 @@ Defaults: `--addr` is `$KC2T_ADMIN_URL` or `http://127.0.0.1:8081`;
 
 ```bash
 /opt/kc2t/kc2tctl reset-password jdoe
-/opt/kc2t/kc2tctl reset-password jdoe --realm infra
+/opt/kc2t/kc2tctl reset-password jdoe --realm ops
 ```
 
 Without `--realm` the reset targets `KC2T_REALM`. A named realm must be listed
@@ -52,7 +52,7 @@ sessions closed, and the `forced_change: false` note:
 {
   "status": "ok",
   "username": "jdoe",
-  "realm": "infra",
+  "realm": "ops",
   "delivered": true,
   "sessions_closed": true,
   "forced_change": false,
@@ -114,9 +114,9 @@ The retention sweep keeps audit rows for 365 days. Export what the policy needs
 before the sweep removes it.
 
 A multi-realm installation writes `realm` from the request that caused the
-event: `/forgot?realm=infra` and `kc2tctl reset-password --realm infra` produce
-rows with `realm = 'infra'`, and the reset closes the `infra` sessions only. Add
-`WHERE realm = 'infra'` when one realm is investigated.
+event: `/forgot?realm=ops` and `kc2tctl reset-password --realm ops` produce
+rows with `realm = 'ops'`, and the reset closes the `ops` sessions only. Add
+`WHERE realm = 'ops'` when one realm is investigated.
 
 ## A user without Telegram
 
