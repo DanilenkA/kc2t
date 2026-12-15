@@ -1,0 +1,450 @@
+openapi: 3.0.3
+info:
+  title: kc2t
+  version: 0.3.1
+  description: |
+    Service API of kc2t: the Telegram second factor for Keycloak, password
+    reset and the user cabinet. This file is the contract: it changes before
+    the handlers, and the server types are generated from it with
+    oapi-codegen. The SPI paths mirror provider/SPI-API.md.
+  license:
+    name: AGPL-3.0-or-later
+    url: https://www.gnu.org/licenses/agpl-3.0.html
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: Liveness probe
+      description: Answers while the process runs. It does not touch the database.
+      tags:
+        - health
+      responses:
+        "200":
+          description: The process is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /readyz:
+    get:
+      operationId: getReady
+      summary: Readiness probe
+      description: |
+        Answers ready only when every dependency the service needs to serve
+        requests is reachable. A dead database turns it into 503, so a load
+        balancer stops sending traffic before the requests start failing.
+      tags:
+        - health
+      responses:
+        "200":
+          description: The service can serve requests.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "503":
+          description: A dependency is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /api/v1/challenges:
+    post:
+      operationId: createChallenge
+      summary: Create a login challenge
+      description: |
+        Finds the AD user, checks the required group and activated Telegram
+        chat, then queues a login confirmation. Every refusal defined by the
+        SPI contract also uses HTTP 200 so the provider can render its page.
+      tags:
+        - challenges
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateChallengeRequest"
+      responses:
+        "200":
+          description: A pending challenge or the reason it was not created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateChallengeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/challenges/{id}:
+    get:
+      operationId: getChallenge
+      summary: Read a login challenge
+      tags:
+        - challenges
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ChallengeID"
+        - $ref: "#/components/parameters/ChallengeToken"
+      responses:
+        "200":
+          description: Current challenge state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChallengeState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/challenges/{id}/consume:
+    post:
+      operationId: consumeChallenge
+      summary: Consume an approved login challenge once
+      description: |
+        Atomically moves approved to consumed. A repeated call, including one
+        after a successful consume, answers 409 and cannot complete a login.
+      tags:
+        - challenges
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ChallengeID"
+        - $ref: "#/components/parameters/ChallengeToken"
+      responses:
+        "200":
+          description: The approved challenge was consumed by this call.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChallengeState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The challenge is not approved or was already consumed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/recovery/verify:
+    post:
+      operationId: verifyRecoveryCode
+      summary: Check a recovery code during login
+      description: |
+        Normalises the code, finds it among the active batch of the user and
+        marks it used in one step. Every refusal defined by the SPI contract
+        uses HTTP 200 so the provider can render its own page; anything else
+        fails the login closed.
+      tags:
+        - recovery
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryVerifyRequest"
+      responses:
+        "200":
+          description: The code was accepted or refused with a known status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryVerifyResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Shared service token used by the Keycloak SPI.
+  parameters:
+    ChallengeID:
+      name: id
+      in: path
+      required: true
+      description: UUID returned by challenge creation.
+      schema:
+        type: string
+        format: uuid
+    ChallengeToken:
+      name: X-Kc2t-Challenge-Token
+      in: header
+      required: true
+      description: Opaque per-challenge token returned only at creation.
+      schema:
+        type: string
+        minLength: 32
+        maxLength: 128
+  responses:
+    BadRequest:
+      description: The request does not match the contract.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: The bearer service token is missing or invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: The per-challenge token is missing or invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: No challenge with this UUID exists.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    RateLimited:
+      description: Too many challenges were requested for this user.
+      headers:
+        Retry-After:
+          description: Whole seconds until a new challenge is accepted.
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InternalError:
+      description: The service or a required dependency failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Health:
+      type: object
+      description: Health of the process and of its dependencies.
+      required:
+        - status
+        - version
+        - commit
+      properties:
+        status:
+          type: string
+          description: |
+            ok on the liveness probe, ready when every dependency answers, and
+            unavailable when one of them does not.
+          enum:
+            - ok
+            - ready
+            - unavailable
+        version:
+          type: string
+          description: Build version of the binary.
+          example: v0.1.0
+        commit:
+          type: string
+          description: Git commit the binary was built from.
+          example: 4f8c2a1
+    CreateChallengeRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+        - realm
+        - keycloak_user_id
+        - username
+        - email
+        - client_id
+        - ip
+        - user_agent
+        - locale
+      properties:
+        kind:
+          type: string
+          enum:
+            - login
+        realm:
+          type: string
+          minLength: 1
+          maxLength: 128
+          example: kc2t
+        keycloak_user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          minLength: 1
+          maxLength: 256
+          example: alice
+        email:
+          type: string
+          maxLength: 320
+          example: alice@example.com
+        client_id:
+          type: string
+          maxLength: 256
+          example: account-console
+        ip:
+          type: string
+          format: ipv4
+          example: 203.0.113.7
+        user_agent:
+          type: string
+          maxLength: 1024
+          example: Mozilla/5.0
+        locale:
+          type: string
+          maxLength: 32
+          example: ru
+    CreateChallengeResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - pending
+            - no_telegram
+            - not_activated
+            - not_in_group
+            - user_not_found
+            - ambiguous_user
+            - delivery_failed
+        challenge_id:
+          type: string
+          format: uuid
+          description: Required when status is pending.
+        challenge_token:
+          type: string
+          description: Required when status is pending; never write it to logs.
+        expires_at:
+          type: string
+          format: date-time
+          description: Required when status is pending.
+    ChallengeState:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - pending
+            - approved
+            - denied
+            - expired
+            - consumed
+    RecoveryVerifyRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - realm
+        - username
+        - code
+      properties:
+        realm:
+          type: string
+          minLength: 1
+          maxLength: 128
+          example: kc2t
+        keycloak_user_id:
+          type: string
+          description: Keycloak user UUID. The provider may shorten it in examples.
+          maxLength: 128
+        username:
+          type: string
+          minLength: 1
+          maxLength: 256
+          example: alice
+        email:
+          type: string
+          maxLength: 320
+          example: alice@example.com
+        code:
+          type: string
+          minLength: 1
+          maxLength: 32
+          example: ABCDE-FGHIJ
+        client_id:
+          type: string
+          maxLength: 256
+          example: account-console
+        ip:
+          type: string
+          maxLength: 64
+          example: 203.0.113.7
+        user_agent:
+          type: string
+          maxLength: 1024
+          example: Mozilla/5.0
+        locale:
+          type: string
+          maxLength: 32
+          example: ru
+    RecoveryVerifyResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - invalid
+            - used
+            - locked
+            - no_codes
+        attempts_left:
+          type: integer
+          minimum: 0
+          maximum: 5
+          description: Set when status is invalid.
+        retry_after_seconds:
+          type: integer
+          minimum: 0
+          maximum: 900
+          description: Set when status is locked.
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - error
+      properties:
+        status:
+          type: string
+          example: error
+        error:
+          type: string
+          description: Stable machine-readable error code.
+          example: invalid_token

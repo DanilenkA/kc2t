@@ -1,0 +1,15 @@
+kc2t
+Copyright (C) 2026 kc2t contributors
+
+This product is licensed under the GNU Affero General Public License,
+version 3 or later. See LICENSE.
+
+kc2t was developed using portalAWG3 as a donor project; portalAWG3 is
+distributed under the GNU Affero General Public License, version 3 or later.
+The portalAWG3 public documentation is at https://github.com/DanilenkA/awg3-portal.
+
+The Keycloak login themes include templates and resources derived from
+Keycloak, Copyright Red Hat, Inc., licensed under the Apache License 2.0.
+
+Third-party Go modules and Maven dependencies remain under their respective
+licenses.

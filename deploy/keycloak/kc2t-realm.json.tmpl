@@ -1,0 +1,154 @@
+{
+  "realm": "kc2t",
+  "displayName": "kc2t",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 600,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["ru", "en"],
+  "defaultLocale": "ru",
+  "loginTheme": "kc2t",
+  "browserFlow": "kc2t browser",
+  "clients": [
+    {
+      "clientId": "kc2t-cabinet",
+      "name": "kc2t cabinet",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "secret": "@CABINET_SECRET@",
+      "redirectUris": ["@PUBLIC_URL@/auth/callback"],
+      "webOrigins": ["@PUBLIC_URL@"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "@PUBLIC_URL@/*"
+      }
+    },
+    {
+      "clientId": "kc2t-admin",
+      "name": "kc2t admin API",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "secret": "@ADMIN_SECRET@",
+      "redirectUris": [],
+      "webOrigins": []
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-kc2t-admin",
+      "enabled": true,
+      "serviceAccountClientId": "kc2t-admin",
+      "realmRoles": ["view-users", "query-users", "manage-users"]
+    }
+  ],
+  "components": {
+    "org.keycloak.storage.UserStorageProvider": [
+      {
+        "name": "ad-kc2t",
+        "providerId": "ldap",
+        "config": {
+          "enabled": ["true"],
+          "priority": ["0"],
+          "editMode": ["READ_ONLY"],
+          "vendor": ["ad"],
+          "connectionUrl": ["@AD_URL@"],
+          "usersDn": ["@AD_USERS_DN@"],
+          "bindDn": ["@AD_BIND_DN@"],
+          "bindCredential": ["@AD_BIND_PASSWORD@"],
+          "authType": ["simple"],
+          "useTruststoreSpi": ["ldapsOnly"],
+          "connectionPooling": ["true"],
+          "usernameLDAPAttribute": ["sAMAccountName"],
+          "rdnLDAPAttribute": ["cn"],
+          "uuidLDAPAttribute": ["objectGUID"],
+          "userObjectClasses": ["person, organizationalPerson, user"],
+          "searchScope": ["2"],
+          "importEnabled": ["true"],
+          "syncRegistrations": ["false"],
+          "validatePasswordPolicy": ["false"],
+          "trustEmail": ["false"],
+          "customUserSearchFilter": ["(memberOf=@AD_GROUP_DN@)"]
+        }
+      }
+    ]
+  },
+  "authenticationFlows": [
+    {
+      "alias": "kc2t browser",
+      "description": "Browser flow with the kc2t Telegram confirmation",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-cookie",
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "flowAlias": "kc2t forms",
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "autheticatorFlow": true,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "kc2t forms",
+      "description": "Login form and the Telegram confirmation",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-username-password-form",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "kc2t-telegram",
+          "authenticatorConfig": "kc2t-spi",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "autheticatorFlow": false,
+          "userSetupAllowed": false
+        }
+      ]
+    }
+  ],
+  "authenticatorConfig": [
+    {
+      "alias": "kc2t-spi",
+      "config": {
+        "service_url": "http://kc2t:8080",
+        "service_token_file": "/run/secrets/provider_token",
+        "challenge_ttl_seconds": "120",
+        "poll_interval_ms": "2000",
+        "message_locale": "ru",
+        "connect_timeout_ms": "2000",
+        "read_timeout_ms": "3000",
+        "bot_url": "https://t.me/@BOT_USERNAME@"
+      }
+    }
+  ]
+}

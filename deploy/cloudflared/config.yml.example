@@ -1,0 +1,20 @@
+# Example cloudflared configuration for one kc2t node.
+# The origin is this node's KC2T_HTTP_ADDR. With a node-address bind use that
+# node address (node B below uses 192.0.2.12:8090); with a loopback bind use
+# http://127.0.0.1:8090 on both nodes instead.
+#
+# Keep one public hostname for direct, Angie, local tunnel and Cloudflare to
+# Angie paths. For a remotely managed tunnel set httpHostHeader to the public
+# hostname in the dashboard or token configuration.
+tunnel: <tunnel-id>
+credentials-file: /etc/cloudflared/<tunnel-id>.json
+
+ingress:
+  # Do not publish probes, metrics or the admin API on the public listener.
+  # The 404 rules must come before the catch-all.
+  - hostname: kc2t.example.com
+    path: ^/(healthz|readyz|metrics|admin)(/|$)
+    service: http_status:404
+  - hostname: kc2t.example.com
+    service: http://192.0.2.11:8090
+  - service: http_status:404

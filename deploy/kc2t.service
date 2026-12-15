@@ -1,0 +1,40 @@
+[Unit]
+Description=kc2t Telegram second factor, password reset and cabinet
+Documentation=file:/opt/kc2t/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kc2t
+Group=kc2t
+WorkingDirectory=/var/lib/kc2t
+EnvironmentFile=/etc/kc2t/kc2t.env
+ExecStart=/opt/kc2t/kc2t
+Restart=on-failure
+RestartSec=5s
+# The shutdown releases the background lease before the process exits; the
+# deadline sits above the service shutdown timeout so the release completes.
+TimeoutStopSec=45s
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictSUIDSGID=true
+RemoveIPC=true
+UMask=0077
+ReadWritePaths=/var/lib/kc2t
+
+[Install]
+WantedBy=multi-user.target
