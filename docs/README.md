@@ -1,54 +1,59 @@
-# kc2t documentation
+# Документация kc2t
 
-kc2t is a standalone Telegram second factor, password reset and recovery
-service for Keycloak. It is not tied to one management panel: any Keycloak
-realm can use the `kc2t-telegram` execution and the kc2t cabinet, while the
-optional [portalAWG3 integration](PORTALAWG3-INTEGRATION.md) shows one
-deployment that passes OIDC claims, roles and `acr=kc2t` between the products.
+Русский | [English](README.en.md)
 
-## Screenshots
+kc2t — автономный сервис для Keycloak: второй фактор через Telegram, сброс
+пароля и восстановление доступа. Он не привязан к одной панели управления:
+любой realm Keycloak может использовать execution `kc2t-telegram` и кабинет
+kc2t, а [интеграция с portalAWG3](PORTALAWG3-INTEGRATION.md) показывает один
+вариант развёртывания с передачей OIDC claims, ролей и `acr=kc2t` между
+продуктами.
 
-Cabinet profile, Telegram binding and password policy:
+Документация по умолчанию на русском; английские версии — файлы `*.en.md`.
 
-![kc2t cabinet profile](screenshots/cabinet-profile.png)
+## Скриншоты
 
-Password reset page:
+Профиль кабинета, привязка Telegram и политика паролей:
 
-![kc2t forgot password page](screenshots/forgot.png)
+![Профиль кабинета kc2t](screenshots/cabinet-profile.png)
 
-## Start here
+Страница сброса пароля:
 
-- [INSTALL](INSTALL.md) — AD DS preparation, PostgreSQL, Keycloak, the kc2t
-  service, realm objects and listener contracts.
-- [REVERSE-PROXY](REVERSE-PROXY.md) — one public hostname with Angie,
-  Cloudflared or direct origin, trusted proxies, headers and SPI `service_url`.
-- [KEYCLOAK](KEYCLOAK.md) — provider JAR, themes, browser flow, multi-realm
-  operation and upgrades.
-- [OPERATIONS](OPERATIONS.md) — HA topology, lease/epoch, drain, backup, key
-  rotation and known limitations.
-- [ADMIN](ADMIN.md) — `kc2tctl`, password reset, audit and recovery codes.
-- [SECURITY](SECURITY.md) — trust boundaries, secrets, PII, revocation and
-  rate limits.
-- [TELEGRAM](TELEGRAM.md) — BotFather, the Mini App, `initData` and Bot API
-  limits.
-- [ARCHITECTURE](ARCHITECTURE.md) — components, login/reset/cabinet flows,
-  data model and API surface.
-- [TROUBLESHOOTING](TROUBLESHOOTING.md) — common errors and checks.
-- [UPGRADE](UPGRADE.md) — schema versions, release order and rollback.
-- [PORTALAWG3-INTEGRATION](PORTALAWG3-INTEGRATION.md) — optional OIDC
-  integration with portalAWG3 and the acceptance checklist.
-- [SPI-API](../provider/SPI-API.md) — provider-to-service HTTP contract.
-- [CHANGELOG](../CHANGELOG.md) — release history.
+![Страница «Забыли пароль?» kc2t](screenshots/forgot.png)
 
-## Deployment responsibilities
+## С чего начать
 
-The supported deployment shape is the kc2t service on Linux with systemd,
-single-node or two-node HA. The public product has no official Docker image or
-Docker Compose deployment. The confirmed and tested authentication scheme is
-the realm-wide `browserFlow=kc2t browser`; the verified ingress paths are an
-Angie reverse proxy and a Cloudflare Tunnel (`cloudflared`), both on the same
-public HTTPS hostname.
+- [INSTALL](INSTALL.md) — подготовка AD DS, PostgreSQL, Keycloak, сервис kc2t,
+  объекты realm и контракты listener.
+- [REVERSE-PROXY](REVERSE-PROXY.md) — один публичный hostname с Angie,
+  Cloudflared или прямым origin, доверенные прокси, заголовки и `service_url`
+  SPI.
+- [KEYCLOAK](KEYCLOAK.md) — JAR провайдера, темы, browser flow, работа с
+  несколькими realm и обновления.
+- [OPERATIONS](OPERATIONS.md) — топология HA, lease/epoch, drain, резервное
+  копирование, ротация ключей и известные ограничения.
+- [ADMIN](ADMIN.md) — `kc2tctl`, сброс пароля, аудит и коды восстановления.
+- [SECURITY](SECURITY.md) — границы доверия, секреты, PII, отзыв и ограничения
+  частоты.
+- [TELEGRAM](TELEGRAM.md) — BotFather, Mini App, `initData` и ограничения Bot
+  API.
+- [ARCHITECTURE](ARCHITECTURE.md) — компоненты, потоки входа/сброса/кабинета,
+  модель данных и поверхность API.
+- [TROUBLESHOOTING](TROUBLESHOOTING.md) — типовые ошибки и проверки.
+- [UPGRADE](UPGRADE.md) — версии схемы, порядок релиза и откат.
+- [PORTALAWG3-INTEGRATION](PORTALAWG3-INTEGRATION.md) — опциональная интеграция
+  OIDC с portalAWG3.
+- [SPI-API](../provider/SPI-API.md) — HTTP-контракт провайдер–сервис.
+- [CHANGELOG](../CHANGELOG.md) — история релизов.
 
-The administrator provides and operates AD DS and LDAPS, PostgreSQL, Keycloak,
-the public hostname, TLS termination, the ingress, DNS, firewall rules, backups
-and the Telegram bot.
+## Ответственность при развёртывании
+
+Поддерживаемая схема развёртывания — сервис kc2t на Linux с systemd, один узел
+или HA на двух узлах. В публичном продукте нет официального Docker-образа и
+развёртывания через Docker Compose. Поддерживаемая схема аутентификации —
+realm-wide `browserFlow=kc2t browser`; поддерживаются Angie reverse proxy и
+Cloudflare Tunnel (`cloudflared`) на одном публичном HTTPS-hostname.
+
+Администратор предоставляет и эксплуатирует AD DS и LDAPS, PostgreSQL,
+Keycloak, публичный hostname, завершение TLS, ingress, DNS, правила firewall,
+резервные копии и Telegram-бота.

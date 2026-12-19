@@ -1,121 +1,117 @@
-# Changelog
+# История изменений
 
-## Unreleased
+Русский | [English](CHANGELOG.en.md)
 
-- Telegram delivery claims the challenge row in PostgreSQL before the send, so
-  the request that creates a challenge and the delivery worker of another
-  replica send one message instead of two; a lost claim answers `pending`
-  instead of failing the request with HTTP 500.
-- `POST /admin/v1/drain` and `POST /admin/v1/resume` (and
-  `kc2tctl drain`/`resume`) take a replica out of the upstream rotation:
-  `/readyz` answers 503 while `/healthz` stays 200, the process keeps its leases
-  and finishes the requests it has. The state is not persisted.
-- Release readiness: `KC2T_PUBLIC_URL` is required at start (absolute HTTPS URL
-  without query or fragment, trailing slash normalized; missing value stops the
-  service with an error naming the variable), and the built-in default domain
-  is removed.
-- The provider JAR is domain-independent: the login themes read the realm
-  attribute `kc2t.forgot.url` at render time and hide the forgot link when it
-  is missing, instead of embedding a build-time URL. `KC2T_FORGOT_URL` is
-  removed from Maven and the Makefile; `make dist` no longer requires it, and
-  `make bundle-verify` verifies an existing `dist/` without rebuilding it.
-- The bundle verifier extracts the JAR themes and checks for the runtime realm
-  expression; it rejects a build-time placeholder, `example.com`, a concrete
-  domain or the old `kc2tForgotUrl` property.
-- The provider matrix now runs 62 unit tests and 22 integration tests per
-  Keycloak version, covering the runtime forgot URL on both themes, multi-realm
-  isolation, runtime Admin API updates and the hidden link without the realm
-  attribute.
-- The release bundle and product documentation exclude internal deployment
-  tooling; product docs cover systemd single-node and systemd two-node HA
-  deployments, Angie/Cloudflared, listener/SPI contracts, multi-realm operation
-  and themes. There is no official Docker image or Docker Compose deployment.
-- Password reset works per realm: `/forgot?realm=<realm>` and
-  `kc2tctl reset-password --realm` target one realm from `KC2T_ALLOWED_REALMS`;
-  the realm travels into the reset row, the limits, the audit row and the
-  logout. A request without a realm keeps the old behaviour.
-- The theme ships twice: `kc2t` on the classic parent and `kc2t-v2` on
-  `keycloak.v2`; the forgot link carries the realm. `scripts/theme-merge.sh`
-  adds the pages to an existing branding theme, and a theme without them gets a
-  working fallback page instead of a 500.
-- `kc2t forms` is `ALTERNATIVE`, so a live SSO cookie skips the password and
-  Telegram steps. The confirmed and tested deployment scheme sets `browserFlow`
-  to `kc2t browser` realm-wide in every realm that uses kc2t; no client-level
-  overrides are required. Deployment is verified through an Angie reverse proxy
-  and a Cloudflare Tunnel (`cloudflared`) on one public hostname.
-- `/forgot`, `/forgot/wait`, `/reset/{token}` and the result page share the
-  cabinet layout: the stylesheet, the card, the notice and error styles.
+## Не выпущено
+
+- Доставка Telegram занимает строку challenge в PostgreSQL до отправки:
+  запрос, создающий challenge, и worker доставки другой реплики отправляют
+  одно сообщение вместо двух; если захват не удался, возвращается `pending`, а
+  не ошибка HTTP 500 в запросе.
+- `POST /admin/v1/drain` и `POST /admin/v1/resume` (а также
+  `kc2tctl drain`/`resume`) выводят реплику из ротации upstream: `/readyz`
+  отвечает 503, а `/healthz` остаётся 200; процесс сохраняет свои lease и
+  завершает текущие запросы. Состояние не сохраняется.
+- `KC2T_PUBLIC_URL` обязателен при запуске (абсолютный HTTPS URL без query и
+  fragment, завершающий слэш нормализуется; без значения сервис не стартует и
+  выводит ошибку с именем переменной); встроенный домен по умолчанию удалён.
+- JAR провайдера не зависит от домена: темы входа читают атрибут realm
+  `kc2t.forgot.url` во время рендеринга и скрывают ссылку «Забыли пароль?»,
+  если атрибут отсутствует, вместо вшитого на этапе сборки URL. Переменная
+  `KC2T_FORGOT_URL` удалена.
+- Поддерживаются runtime-чтение forgot URL в обеих темах, изоляция нескольких
+  realm, обновление через Admin API во время работы и скрытие ссылки при
+  отсутствии атрибута realm.
+- Релизный комплект и продуктовая документация описывают развёртывание systemd
+  на одном узле и HA на двух узлах, Angie/Cloudflared, контракты listener/SPI,
+  работу с несколькими realm и темы. Официального Docker-образа и развёртывания
+  через Docker Compose нет.
+- Сброс пароля работает в разрезе realm: `/forgot?realm=<realm>` и
+  `kc2tctl reset-password --realm` выбирают один realm из
+  `KC2T_ALLOWED_REALMS`; realm передаётся в строку сброса, лимиты, строку
+  аудита и logout. Запрос без realm сохраняет прежнее поведение.
+- Тема поставляется в двух вариантах: `kc2t` на classic parent и `kc2t-v2` на
+  `keycloak.v2`; ссылка forgot передаёт realm. `scripts/theme-merge.sh`
+  добавляет страницы в существующую branding-тему, а тема без них получает
+  рабочую fallback-страницу вместо 500.
+- `kc2t forms` имеет статус `ALTERNATIVE`, поэтому действующая SSO-cookie
+  пропускает шаги пароля и Telegram. Поддерживаемая схема развёртывания задаёт
+  `browserFlow=kc2t browser` realm-wide в каждом realm, где используется kc2t;
+  переопределения на уровне клиентов не нужны. Поддерживаются Angie reverse
+  proxy и Cloudflare Tunnel (`cloudflared`) на одном публичном hostname.
+- `/forgot`, `/forgot/wait`, `/reset/{token}` и страница результата используют
+  общую вёрстку кабинета: один stylesheet, карточку, стили уведомлений и
+  ошибок.
 
 ## v0.1.0 (2026-12-13)
 
-First packaged release: the provider, the service and the repeatable install.
+Первый упакованный релиз: провайдер, сервис и воспроизводимая установка.
 
-### Login
+### Вход
 
-- Keycloak browser flow `kc2t browser` with the `kc2t-telegram` step: password,
-  an Approve button in Telegram, then the session.
-- Theme `kc2t` with the login, waiting, rate-limited, recovery, access-denied,
-  not-configured and error pages in Russian and English.
-- `prompt=login` on the cabinet authorization request. A stale SSO cookie
-  restarts the login instead of skipping the second factor.
-- Challenge TTL 120 seconds, browser poll every 2 seconds, 3 delivery attempts,
-  60-second resend interval per kind, 3 challenges per user in 5 minutes.
+- Browser flow Keycloak `kc2t browser` с шагом `kc2t-telegram`: пароль, кнопка
+  «Подтвердить» в Telegram, затем сессия.
+- Тема `kc2t` со страницами входа, ожидания, ограничения частоты,
+  восстановления, отказа в доступе, ненастроенного провайдера и ошибки на
+  русском и английском языках.
+- `prompt=login` в запросе авторизации кабинета. Устаревшая SSO-cookie
+  запускает вход заново, а не пропускает второй фактор.
+- TTL challenge — 120 секунд, опрос браузером каждые 2 секунды, 3 попытки
+  доставки, интервал повторной отправки 60 секунд для каждого типа, 3 challenge
+  на пользователя за 5 минут.
 
-### Password and recovery
+### Пароль и восстановление
 
-- Forgot flow with a sealed reference: `/forgot` follows `pending → sent →
-  expired` through `/forgot/wait` without JavaScript.
-- One-time reset links valid for 15 minutes. Five failed submissions cancel the
-  link. `unicodePwd` goes through the delegated account, and Keycloak sessions
-  close after the reset.
-- Ten recovery codes per batch, 10 base32 characters each, stored as
-  HMAC-SHA256 and shown once. Regeneration revokes the previous batch. Five wrong
-  codes lock the account for 15 minutes; the counter comes from `audit`.
+- Поток forgot с sealed reference: `/forgot` проходит `pending → sent →
+  expired` через `/forgot/wait` без JavaScript.
+- Одноразовые ссылки сброса действуют 15 минут. Пять неудачных отправок
+  аннулируют ссылку. `unicodePwd` записывается через делегированную учётную
+  запись; сессии Keycloak закрываются после сброса.
+- Десять кодов восстановления в наборе, по 10 символов base32, хранятся как
+  HMAC-SHA256 и показываются один раз. Повторная генерация отзывает предыдущий
+  набор. Пять неверных кодов блокируют аккаунт на 15 минут; счётчик берётся из
+  `audit`.
 
-### Cabinet and Mini App
+### Кабинет и Mini App
 
-- Cabinet over OIDC with PKCE S256 and a sealed cookie for 8 hours: profile,
-  password, recovery codes and history pages.
-- Mini App at `/tma` logging in by `initData`. The menu button and the inline
-  button open the same page. A Mini App session rechecks the Telegram binding,
-  the activated chat and the AD group on every request.
-- Mini App session 2 hours; `initData` `auth_date` no older than 5 minutes;
-  server clock tolerance 60 seconds.
-- Greeting and the post-approval message follow the user's timezone offset.
+- Кабинет по OIDC с PKCE S256 и sealed cookie на 8 часов: страницы профиля,
+  пароля, кодов восстановления и истории.
+- Mini App на `/tma` с входом по `initData`. Кнопка меню и inline-кнопка
+  открывают одну и ту же страницу. Сессия Mini App заново проверяет привязку
+  Telegram, активированный чат и группу AD при каждом запросе.
+- Сессия Mini App — 2 часа; `auth_date` в `initData` не старше 5 минут; допуск
+  по часам сервера — 60 секунд.
+- Приветствие и сообщение после подтверждения учитывают смещение часового пояса
+  пользователя.
 
-### Operations
+### Эксплуатация
 
-- Background role `telegram-poller` as a lease with an epoch: one owner for long
-  polling, delivery and retention. Renew every 10 seconds, free after 30
-  seconds. A graceful failover measured 0.61 to 0.70 seconds; a crash costs up
-  to 30 seconds.
-- `kc2tctl` over a private admin API on `127.0.0.1:8081` with a separate token.
-- Prometheus metrics on the same listener: `kc2t_challenges_total`,
+- Фоновая роль `telegram-poller` в виде lease с epoch: один владелец для long
+  polling, доставки и retention. Продление каждые 10 секунд, освобождение через
+  30 секунд. Плавное переключение занимает 0,61–0,70 секунды; при аварийном
+  завершении — до 30 секунд.
+- `kc2tctl` через приватный admin API на `127.0.0.1:8081` с отдельным токеном.
+- Prometheus-метрики на том же listener: `kc2t_challenges_total`,
   `kc2t_delivery_attempts_total`, `kc2t_delivery_seconds`,
   `kc2t_telegram_errors_total`, `kc2t_ad_operations_total`,
   `kc2t_recovery_codes_remaining`, `kc2t_lease_owner`,
   `kc2t_cabinet_logins_total`, `kc2t_cabinet_denied_total`,
   `kc2t_ratelimit_hits_total`.
-- Retention: challenges 30 days, audit 365 days, deliveries 7 days. A pending
-  challenge is never removed.
-- Schema 5: `00005` adds `leases` with an epoch.
+- Retention: challenge — 30 дней, аудит — 365 дней, доставки — 7 дней.
+  Ожидающий challenge никогда не удаляется.
+- Схема 5: `00005` добавляет `leases` с epoch.
 
-### Packaging
+### Упаковка
 
-- Manual systemd deployment for single-node and two-node HA, plus
-  systemd deployment on one node or two HA nodes with external PostgreSQL,
-  Keycloak and a reverse proxy or Cloudflare Tunnel.
-- Release bundle with `MANIFEST.json`, `SHA256SUMS`, forbidden-file checks and
-  GPG signing. Internal deployment tooling is not part of the bundle.
-- Provider build and integration tests on Keycloak 26.6.4, 26.7.5, 26.8.1 and
-  26.8.2: 62 unit tests and 22 integration tests per version. The 26.6.x line
-  needs `theme-resources.ftl` in the theme.
+- Развёртывание через systemd на одном узле или на двух узлах HA с внешними
+  PostgreSQL, Keycloak и reverse proxy либо Cloudflare Tunnel.
+- Релизный комплект с `MANIFEST.json`, `SHA256SUMS` и GPG-подписью.
+- Провайдер поддерживает Keycloak 26.6.4, 26.7.5, 26.8.1 и 26.8.2. Ветке
+  26.6.x нужен `theme-resources.ftl` в теме.
 
-### Release
+### Релиз
 
-- The v0.1.0 release bundle is signed; verify `SHA256SUMS.sig` with
+- Релизный комплект v0.1.0 подписан; проверяйте `SHA256SUMS.sig` с помощью
   `release-key.asc`.
-- A locally built bundle is produced with `make dist` (the provider JAR is
-  domain-independent) and verified with `make bundle-verify`. Set the realm
-  attribute `kc2t.forgot.url=https://<public-host>/forgot` in every realm to
-  match `KC2T_PUBLIC_URL=https://<public-host>`.
+- Задайте атрибут realm `kc2t.forgot.url=https://<public-host>/forgot` в каждом
+  realm в соответствии с `KC2T_PUBLIC_URL=https://<public-host>`.

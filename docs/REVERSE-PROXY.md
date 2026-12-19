@@ -1,36 +1,23 @@
-# Reverse proxy and public ingress
+# Обратный прокси и публичный ingress
 
-kc2t has one public origin: `https://kc2t.example.com`. The verified deployment
-paths are an Angie reverse proxy and a Cloudflare Tunnel (`cloudflared`); both
-publish the same hostname and were tested with the same `KC2T_PUBLIC_URL`,
-trusted-proxy policy, realm-wide `browserFlow=kc2t browser` and
-`kc2t.forgot.url` realm attribute. Direct origin access and Cloudflare to Angie
-remain documented variants, not separate hostnames. Do not create a separate
-hostname for each ingress path. `KC2T_PUBLIC_URL` fixes the external scheme and
-authority; kc2t does not build reset or cabinet links from `Host` or
-`X-Forwarded-Host`, and `X-Forwarded-Proto` does not change the canonical
-origin. kc2t itself does not terminate TLS; it listens on plain HTTP behind the
-trusted proxy or tunnel.
+Русский | [English](REVERSE-PROXY.en.md)
 
-The examples are [deploy/angie/kc2t.conf.example](../deploy/angie/kc2t.conf.example)
-and [deploy/cloudflared/config.yml.example](../deploy/cloudflared/config.yml.example).
-Addresses in this document are RFC 5737 documentation addresses.
+У kc2t один публичный origin: `https://kc2t.example.com`. Поддерживаемая схема развёртывания включает Angie reverse proxy и Cloudflare Tunnel (`cloudflared`); обе публикуют один и тот же hostname и используют одинаковые `KC2T_PUBLIC_URL`, политику trusted proxy, `browserFlow=kc2t browser` на уровне realm и атрибут realm `kc2t.forgot.url`. Прямой доступ к origin и схема Cloudflare → Angie остаются документированными вариантами, а не отдельными hostname. Не создавайте отдельный hostname для каждого варианта ingress. `KC2T_PUBLIC_URL` фиксирует внешнюю схему и authority; kc2t не строит ссылки сброса пароля или кабинета из `Host` или `X-Forwarded-Host`, а `X-Forwarded-Proto` не меняет канонический origin. Сам kc2t не завершает TLS; он слушает обычный HTTP за доверенным прокси или туннелем.
 
-## Verified ingress schemes
+Примеры: [deploy/angie/kc2t.conf.example](../deploy/angie/kc2t.conf.example) и [deploy/cloudflared/config.yml.example](../deploy/cloudflared/config.yml.example). Адреса в этом документе — документационные адреса из RFC 5737.
 
-- **Angie reverse proxy** — Angie terminates TLS for the single public hostname
-  and proxies to both kc2t nodes (active/active upstream).
-- **Cloudflare Tunnel** — `cloudflared` publishes the same public hostname to
-  each node's `KC2T_HTTP_ADDR`; TLS terminates at Cloudflare's edge.
+## Поддерживаемые схемы ingress
 
-Both schemes use one hostname for Keycloak and kc2t, identical
-`KC2T_PUBLIC_URL` on all nodes, `kc2t.forgot.url=https://<public-host>/forgot`
-in every realm, and only the actual proxy or connector sources in
-`KC2T_TRUSTED_PROXIES`.
+Поддерживаются оба варианта ingress:
 
-## Listener contract
+- **Angie reverse proxy** — Angie завершает TLS для единственного публичного hostname и проксирует запросы на оба узла kc2t (active/active upstream).
+- **Cloudflare Tunnel** — `cloudflared` публикует тот же публичный hostname на `KC2T_HTTP_ADDR` каждого узла; TLS завершается на edge Cloudflare.
 
-Set these values together on every node:
+Обе схемы используют один hostname для Keycloak и kc2t, одинаковый `KC2T_PUBLIC_URL` на всех узлах, `kc2t.forgot.url=https://<public-host>/forgot` в каждом realm и только фактические источники прокси или коннектора в `KC2T_TRUSTED_PROXIES`.
+
+## Контракт слушателей
+
+Задайте эти значения вместе на каждом узле:
 
 ```ini
 KC2T_PUBLIC_URL=https://kc2t.example.com
@@ -40,74 +27,41 @@ KC2T_TRUSTED_PROXIES=127.0.0.1/32,::1/128,198.51.100.10/32
 KC2T_TRUST_PROXY=false
 ```
 
-`KC2T_HTTP_ADDR` is one HTTP listener, default `127.0.0.1:8080`. It serves both
-the public pages and the SPI API. `KC2T_ADMIN_ADDR` is the separate private
-listener, default `127.0.0.1:8081`, and stays on loopback. The admin listener is
-never an Angie or cloudflared upstream.
+`KC2T_HTTP_ADDR` — единственный HTTP listener, по умолчанию `127.0.0.1:8080`. Он обслуживает и публичные страницы, и SPI API. `KC2T_ADMIN_ADDR` — отдельный приватный listener, по умолчанию `127.0.0.1:8081`; он всегда остаётся на loopback. Admin-listener никогда не используется как upstream в Angie или cloudflared.
 
-The bind variants:
+Варианты bind:
 
-- **Loopback bind** (`127.0.0.1:8080` or `127.0.0.1:8090`): a proxy or
-  connector on the same host reaches `127.0.0.1`; the traffic never leaves the
-  host. This is the single-node default.
-- **Node-address bind** (`<node-ip>:8090`): the cloudflared origin and the
-  Angie upstream both use the same node address, not `127.0.0.1`. When a local
-  connector connects back through the node address, add the node's own `/32`
-  to `KC2T_TRUSTED_PROXIES`.
-- **Wildcard bind** (`0.0.0.0:8090`): the host firewall accepts port 8090 only
-  from loopback and the proxy or Keycloak sources. Never expose this port to the
-  LAN or the Internet.
+- **Loopback bind** (`127.0.0.1:8080` или `127.0.0.1:8090`): прокси или коннектор на том же хосте обращается к `127.0.0.1`; трафик не покидает хост. Это вариант по умолчанию для одного узла.
+- **Node-address bind** (`<node-ip>:8090`): origin для cloudflared и upstream Angie используют один и тот же адрес узла, а не `127.0.0.1`. Если локальный коннектор подключается обратно через адрес узла, добавьте собственный `/32` узла в `KC2T_TRUSTED_PROXIES`.
+- **Wildcard bind** (`0.0.0.0:8090`): firewall хоста принимает порт 8090 только от loopback и источников прокси или Keycloak. Никогда не открывайте этот порт в LAN или Интернет.
 
-`KC2T_PUBLIC_URL` is required at start. It must be an absolute HTTPS URL without
-query or fragment; a trailing slash is normalized. A missing or invalid value
-stops the service with an error naming `KC2T_PUBLIC_URL`. It is never inferred
-from the request.
+`KC2T_PUBLIC_URL` обязателен при старте. Это должен быть абсолютный HTTPS URL без query и fragment; завершающий слэш нормализуется. Отсутствующее или некорректное значение останавливает сервис с ошибкой, в которой указано `KC2T_PUBLIC_URL`. Значение никогда не выводится из запроса.
 
-## Which forwarding headers kc2t trusts
+## Каким forwarding-заголовкам доверяет kc2t
 
-`KC2T_TRUSTED_PROXIES` is a comma- or whitespace-separated CIDR list. Bare IP
-addresses without a mask are rejected at startup. Host bits are masked, and an
-IPv4-mapped IPv6 prefix is normalized to IPv4.
+`KC2T_TRUSTED_PROXIES` — список CIDR через запятую или пробелы. IP-адреса без маски отклоняются при старте. Биты хоста маскируются, а IPv4-mapped IPv6-префикс нормализуется до IPv4.
 
-For a request from a trusted peer, kc2t tries these sources in order:
+Для запроса от доверенного peer kc2t проверяет источники в таком порядке:
 
 1. `CF-Connecting-IP`;
 2. `X-Real-IP`;
-3. the first valid address in `X-Forwarded-For`.
+3. первый корректный адрес в `X-Forwarded-For`.
 
-An empty or invalid source falls through to the next one. If none is usable,
-kc2t keeps the transport peer. A request from any other peer uses only
-`RemoteAddr`; its forwarding headers cannot change the audit IP or the
-rate-limit bucket. Hostnames, ports and IPv6 zones are not accepted as client
-addresses. IPv4-mapped IPv6 values become IPv4.
+Пустой или некорректный источник пропускается, и проверяется следующий. Если ни один не пригоден, kc2t оставляет transport peer. Для запроса от любого другого peer используется только `RemoteAddr`; его forwarding-заголовки не могут изменить IP в audit или bucket rate limit. Hostname, порты и IPv6-зоны не принимаются как адреса клиента. IPv4-mapped IPv6-значения преобразуются в IPv4.
 
-`CF-Connecting-IP` is trusted only from cloudflared or another explicitly listed
-proxy. The first valid XFF entry is safe only when Angie replaces the incoming
-header with the resolved `$remote_addr`, as in the example. Do not replace that
-assignment with `$proxy_add_x_forwarded_for`: appending to an attacker-supplied
-header does not establish trust.
+`CF-Connecting-IP` принимается только от cloudflared или другого явно указанного прокси. Первый корректный элемент XFF безопасен только тогда, когда Angie заменяет входящий заголовок разрешённым `$remote_addr`, как в примере. Не заменяйте это назначение на `$proxy_add_x_forwarded_for`: добавление к заголовку, подставленному атакующим, не создаёт доверия.
 
-For compatibility, `KC2T_TRUST_PROXY=true` without `KC2T_TRUSTED_PROXIES` keeps
-the old behavior and accepts only `CF-Connecting-IP`. It does not enable
-`X-Real-IP` or XFF. New installations should set an explicit CIDR list and leave
-the legacy flag false.
+Для совместимости `KC2T_TRUST_PROXY=true` без `KC2T_TRUSTED_PROXIES` сохраняет старое поведение и принимает только `CF-Connecting-IP`. Он не включает `X-Real-IP` или XFF. В новых установках задавайте явный список CIDR, а legacy-флаг оставляйте `false`.
 
-The resolved address feeds the forgot-request IP limit, the Mini App limiter
-and audit rows. Two clients behind one proxy therefore have separate buckets
-and separate audit addresses.
+Разрешённый адрес используется для IP-лимита запросов forgot, лимитера Mini App и строк audit. Поэтому два клиента за одним прокси получают отдельные bucket и отдельные адреса в audit.
 
-## Angie requirements
+## Требования к Angie
 
-The example configures real IP resolution before proxying:
+В примере перед проксированием настроено определение реального IP (real IP):
 
-- `set_real_ip_from` lists the actual previous hops only: local cloudflared,
-  another Angie, or the Cloudflare address ranges used by the installation when
-  Cloudflare connects to Angie directly. Do not list clients. A multi-homed
-  proxy requires every source address it uses.
-- `real_ip_header CF-Connecting-IP` and `real_ip_recursive on` resolve the
-  client address through the trusted chain.
-- After real IP resolution, Angie rewrites all three client headers with the
-  resolved `$remote_addr`:
+- `set_real_ip_from` перечисляет только фактические предыдущие hop'ы: локальный cloudflared, другой Angie или диапазоны адресов Cloudflare, используемые в установке, когда Cloudflare подключается к Angie напрямую. Не указывайте клиентов. Прокси с несколькими сетевыми интерфейсами требует указания каждого используемого адреса-источника.
+- `real_ip_header CF-Connecting-IP` и `real_ip_recursive on` определяют адрес клиента по цепочке доверенных прокси.
+- После определения real IP Angie перезаписывает все три клиентских заголовка разрешённым `$remote_addr`:
 
   ```angie
   proxy_set_header CF-Connecting-IP $remote_addr;
@@ -115,135 +69,58 @@ The example configures real IP resolution before proxying:
   proxy_set_header X-Forwarded-For $remote_addr;
   ```
 
-  Never use `$proxy_add_x_forwarded_for` for `X-Forwarded-For`.
+  Никогда не используйте `$proxy_add_x_forwarded_for` для `X-Forwarded-For`.
 
-- `proxy_next_upstream` does not include `non_idempotent`. Do not add it. A
-  proxy must not repeat `POST /forgot`, reset submissions or challenge consume
-  calls on another node. With `proxy_next_upstream error timeout http_503`, a
-  connection-level failure may move an idempotent request, while a POST that
-  reached a node is not replayed.
-- `/healthz`, `/readyz`, `/metrics` and `/admin/*` return 404 at the public
-  virtual host. The 404 locations come before the catch-all.
-- Password-reset routes (`/forgot`, `/forgot/wait`, `/reset/`) keep
-  `Cache-Control: no-store`; the application sets it and the example also
-  disables intermediary caching. Do not cache public pages or reset responses.
-- The application sends a strict Content Security Policy with
-  `style-src 'self'`; do not add `unsafe-inline` or rewrite it in the proxy.
-- `least_conn` distributes requests while sealed cabinet cookies and PostgreSQL
-  state work on either node. Sticky sessions are not needed and must not be
-  required. `max_fails=1 fail_timeout=10s` removes a failed node temporarily.
-  Community Angie has no active upstream probes, so the rolling procedure is
-  explicit: `kc2tctl drain` makes `/readyz` answer 503, the proxy stops sending
-  new requests, in-flight work finishes, and only then the node is stopped.
-  `kc2tctl resume` reverses it. `/healthz` keeps answering 200 while draining,
-  so a 503 from `/readyz` is not a crash.
+- `proxy_next_upstream` не включает `non_idempotent`. Не добавляйте его. Прокси не должен повторять `POST /forgot`, отправку reset или вызовы consume challenge на другом узле. При `proxy_next_upstream error timeout http_503` сбой на уровне соединения может перевести идемпотентный запрос на другой узел, а POST, который уже дошёл до узла, не повторяется.
+- `/healthz`, `/readyz`, `/metrics` и `/admin/*` возвращают 404 на публичном virtual host. Локации с 404 идут перед catch-all.
+- Маршруты сброса пароля (`/forgot`, `/forgot/wait`, `/reset/`) сохраняют `Cache-Control: no-store`; приложение устанавливает его, а пример также отключает промежуточное кэширование. Не кэшируйте публичные страницы и ответы reset.
+- Приложение отправляет строгую Content Security Policy с `style-src 'self'`; не добавляйте `unsafe-inline` и не изменяйте её в прокси.
+- `least_conn` распределяет запросы, поскольку запечатанные cookie кабинета и состояние в PostgreSQL работают на любом узле. Sticky-сессии не нужны, и их нельзя делать обязательными. `max_fails=1 fail_timeout=10s` временно исключает отказавший узел. В Community Angie нет активных проверок upstream, поэтому rolling-процедура выполняется явно: `kc2tctl drain` переводит `/readyz` на 503, прокси перестаёт отправлять новые запросы, текущие запросы завершаются, и только затем узел останавливается. `kc2tctl resume` отменяет drain. `/healthz` продолжает отвечать 200 во время drain, поэтому 503 от `/readyz` не означает сбой.
 
-## Keycloak behind the proxy
+## Keycloak за прокси
 
-Keycloak has its own proxy settings, separate from `KC2T_TRUSTED_PROXIES`:
+У Keycloak свои настройки прокси, не связанные с `KC2T_TRUSTED_PROXIES`:
 
 - `KC_PROXY_HEADERS=xforwarded`;
-- `KC_PROXY_TRUSTED_ADDRESSES` restricted to the controlled proxy addresses;
-- `KC_HOSTNAME` set explicitly to the public Keycloak URL;
-- the public Keycloak hostname and the kc2t hostname both stay HTTPS at the
-  edge; the internal HTTP hop to Keycloak is only on the trusted network.
+- `KC_PROXY_TRUSTED_ADDRESSES` ограничен адресами контролируемых прокси;
+- `KC_HOSTNAME` явно задан как публичный URL Keycloak;
+- публичный hostname Keycloak и hostname kc2t оба остаются HTTPS на edge; внутренний HTTP-hop к Keycloak проходит только по доверенной сети.
 
-Forwarded headers from any other source are spoofable. This Keycloak
-configuration does not protect kc2t audit IPs or rate limits; that is the job of
-`KC2T_TRUSTED_PROXIES`.
+Forwarded-заголовки из любого другого источника можно подделать. Эта конфигурация Keycloak не защищает IP в audit kc2t и rate limit; за это отвечает `KC2T_TRUSTED_PROXIES`.
 
-## cloudflared requirements
+## Требования к cloudflared
 
-- Use one ingress hostname. The first rule rejects `/healthz`, `/readyz`,
-  `/metrics` and `/admin` with `http_status:404`; the path rule comes before
-  the catch-all. The next rule sends every other path to the local
-  `KC2T_HTTP_ADDR`; the final rule returns `http_status:404`.
-- The origin is exactly the node's `KC2T_HTTP_ADDR`. If kc2t binds to a node
-  address, the origin is that node address, not loopback. If kc2t binds to
-  loopback, the origin is `http://127.0.0.1:<port>`.
-- For a local connector that connects back through the node address, include
-  the node's own `/32` in `KC2T_TRUSTED_PROXIES`. For a loopback bind include the
-  loopback CIDR(s). For a remote connector include its exact address or a narrow
-  connector subnet, not the whole LAN.
-- A remote-managed tunnel must set `httpHostHeader` to the public hostname
-  (`kc2t.example.com`) so the origin sees the canonical host. A local tunnel
-  uses the `ingress` rules in the example.
-- TLS terminates at Cloudflare's edge; the origin plain HTTP is allowed only
-  along the trusted tunnel path. `KC2T_PUBLIC_URL` remains the HTTPS origin.
-- `CF-Connecting-IP` is accepted only from a trusted peer. Do not use the legacy
-  `KC2T_TRUST_PROXY=true` without a CIDR list for a new installation.
+- Используйте один ingress hostname. Первое правило отклоняет `/healthz`, `/readyz`, `/metrics` и `/admin` с `http_status:404`; правило для путей идёт перед catch-all. Следующее правило направляет все остальные пути на локальный `KC2T_HTTP_ADDR`; последнее правило возвращает `http_status:404`.
+- Origin в точности совпадает с `KC2T_HTTP_ADDR` узла. Если kc2t привязан к адресу узла, origin — этот адрес узла, а не loopback. Если kc2t привязан к loopback, origin — `http://127.0.0.1:<port>`.
+- Для локального коннектора, который подключается обратно через адрес узла, включите собственный `/32` узла в `KC2T_TRUSTED_PROXIES`. Для loopback bind включите loopback CIDR(ы). Для удалённого коннектора укажите его точный адрес или узкую подсеть коннектора, а не всю LAN.
+- Удалённо управляемый туннель должен задавать `httpHostHeader` равным публичному hostname (`kc2t.example.com`), чтобы origin видел канонический host. Локальный туннель использует правила `ingress` из примера.
+- TLS завершается на edge Cloudflare; обычный HTTP на origin допустим только по доверенному пути туннеля. `KC2T_PUBLIC_URL` остаётся HTTPS-origin.
+- `CF-Connecting-IP` принимается только от доверенного peer. Не используйте legacy `KC2T_TRUST_PROXY=true` без списка CIDR в новой установке.
 
-## SPI service_url and two Keycloak nodes
+## SPI service_url и два узла Keycloak
 
-The Keycloak execution config `kc2t-spi` stores one `service_url`, and that
-value is shared by every Keycloak node in the realm. In the two-node layout the
-service must therefore be reachable from each Keycloak node without an
-undeclared NAT or DNAT rule.
+Конфигурация выполнения Keycloak `kc2t-spi` хранит один `service_url`, и это значение общее для всех узлов Keycloak в realm. Поэтому в двухузловой схеме сервис должен быть доступен с каждого узла Keycloak без необъявленных правил NAT или DNAT.
 
-A working layout:
+Рабочая схема:
 
-1. On both kc2t nodes set `KC2T_HTTP_ADDR=0.0.0.0:8090` and
-   `KC2T_ADMIN_ADDR=127.0.0.1:8081`.
-2. On both nodes set `KC2T_TRUSTED_PROXIES` to the real Angie and cloudflared
-   source CIDRs, plus loopback entries for local hops.
-3. In the host firewall accept TCP 8090 on the node address only from the Angie
-   nodes (and the connector if it uses the node address); accept it on loopback
-   for the local Keycloak. Drop every other source.
-4. In the Keycloak execution config set `service_url=http://127.0.0.1:8090` on
-   both nodes. Each Keycloak node reaches its local kc2t through loopback; Angie
-   reaches both kc2t nodes on their node addresses.
+1. На обоих узлах kc2t задайте `KC2T_HTTP_ADDR=0.0.0.0:8090` и `KC2T_ADMIN_ADDR=127.0.0.1:8081`.
+2. На обоих узлах задайте `KC2T_TRUSTED_PROXIES` равным фактическим CIDR-источникам Angie и cloudflared, а также loopback-записям для локальных hop'ов.
+3. В firewall хоста разрешите TCP 8090 на адресе узла только для узлов Angie (и коннектора, если он использует адрес узла); разрешите его на loopback для локального Keycloak. Отбрасывайте все остальные источники.
+4. В конфигурации выполнения Keycloak задайте `service_url=http://127.0.0.1:8090` на обоих узлах. Каждый узел Keycloak обращается к локальному kc2t через loopback; Angie обращается к обоим узлам kc2t по их адресам узлов.
 
-An alternative is a node-address bind with a narrow firewall rule for both
-Keycloak nodes and a `service_url` that resolves to one reachable address from
-both Keycloak nodes (for example a shared service address). Whatever variant is
-chosen, write the exact addresses and firewall rules in the installation notes;
-do not rely on an undocumented NAT rule.
+Альтернатива — node-address bind с узким правилом firewall для обоих узлов Keycloak и `service_url`, который разрешается в один адрес, доступный с обоих узлов Keycloak (например, общий служебный адрес). Какой бы вариант ни выбран, запишите точные адреса и правила firewall в заметки по установке; не полагайтесь на недокументированное правило NAT.
 
-Single-node installations keep `service_url=http://127.0.0.1:8080` with the
-default loopback listener.
+В одноузловых установках оставляют `service_url=http://127.0.0.1:8080` и стандартный loopback listener.
 
-## HA boundaries
+## Границы HA
 
-HTTP is active/active. Both nodes use the same `secret.key` for sealed cookies
-and the same PostgreSQL database for challenges, reset state, audit and leases.
-Only `telegram-poller`, queued delivery and retention have one lease owner with
-an epoch. A lost lease stops background work; it does not make HTTP passive.
+HTTP работает в режиме active/active. Оба узла используют один и тот же `secret.key` для запечатанных cookie и одну и ту же базу PostgreSQL для challenges, состояния reset, audit и leases. Только `telegram-poller`, доставка из очереди и retention имеют одного владельца lease с epoch. Потеря lease останавливает фоновую работу, но не переводит HTTP в пассивный режим.
 
-Keycloak active/active uses Infinispan/JGroups and its shared database. Its SSO
-session is separate from the kc2t sealed cabinet session. A live Keycloak SSO
-cookie may skip a repeated Telegram challenge; `prompt=login` forces a fresh
-one. The confirmed and tested scheme sets `browserFlow=kc2t browser` realm-wide
-in the realm; `prompt=login` still forces a fresh challenge when required.
+В режиме active/active Keycloak использует Infinispan/JGroups и общую базу данных. Его SSO-сессия отделена от запечатанной сессии кабинета kc2t. Действующая SSO-cookie Keycloak может позволить пропустить повторный Telegram challenge; `prompt=login` принудительно требует новый. Схема задаёт `browserFlow=kc2t browser` на уровне realm; `prompt=login` по-прежнему принудительно запрашивает новый challenge, когда это необходимо.
 
-kc2t has no data plane. Data VIP, keepalived, NAT shim and WireGuard failover do
-not belong to this deployment.
+У kc2t нет data plane. Data VIP, keepalived, NAT shim и WireGuard failover не входят в эту схему развёртывания.
 
-## Verification
-
-Run the local gates before changing a live proxy:
-
-```bash
-go test -race -count=1 ./internal/api ./internal/platform/config ./internal/app
-```
-
-On a test installation check:
-
-1. Direct, proxied and tunnel requests all reach the same public hostname and
-   return the expected pages.
-2. Two clients behind the proxy appear with two different addresses in `audit`
-   and in separate rate-limit buckets.
-3. Public `/healthz`, `/readyz`, `/metrics` and `/admin/*` return 404.
-4. Reset responses carry `Cache-Control: no-store` and are not cached by an
-   intermediary; public pages carry `style-src 'self'` in CSP.
-5. A spoofed `CF-Connecting-IP`, `X-Real-IP` or `X-Forwarded-For` from an
-   untrusted peer is ignored; from a trusted peer the header order is
-   `CF-Connecting-IP` → `X-Real-IP` → first valid `X-Forwarded-For`.
-6. Drain one node with `/opt/kc2t/kc2tctl drain`: `/readyz` turns 503 on both
-   listeners and `/healthz` stays 200, the proxy removes the node, and in-flight
-   idempotent requests succeed from the other node while POST reset and consume
-   calls are not retried by the proxy. `/opt/kc2t/kc2tctl resume` returns 200.
-
-References:
+Ссылки:
 
 - <https://www.keycloak.org/server/reverseproxy>
 - <https://developers.cloudflare.com/fundamentals/reference/http-request-headers/>

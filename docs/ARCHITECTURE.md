@@ -1,248 +1,257 @@
 # ARCHITECTURE
 
-## Purpose
+Русский | [English](ARCHITECTURE.en.md)
 
-kc2t adds Telegram as the second factor to a Keycloak realm and owns the
-password-reset and recovery flows around it. It does not replace Keycloak: the
-passwords, roles, sessions and the browser redirect stay in Keycloak. kc2t keeps
-the Telegram binding, the confirmation state and the reset links.
+## Назначение
 
-## Components
+kc2t добавляет Telegram как второй фактор к realm Keycloak и владеет сценариями
+сброса пароля и восстановления вокруг него. Он не заменяет Keycloak: пароли,
+роли, сессии и перенаправление браузера остаются в Keycloak. kc2t хранит
+привязку Telegram, состояние подтверждения и ссылки сброса.
 
-| Component | Runs where | Responsibility |
+## Компоненты
+
+| Компонент | Где работает | Ответственность |
 | --- | --- | --- |
-| `kc2t-provider.jar` | inside Keycloak | the `kc2t-telegram` authenticator, the waiting page, polling, recovery-code form, themes `kc2t` and `kc2t-v2` |
-| `kc2t` | one process per node | plain HTTP pages, SPI API, Telegram bot, LDAPS client, Keycloak Admin client |
-| PostgreSQL | shared database | challenges, chats, reset links, recovery codes, audit, leases |
-| AD DS 2025 | domain controllers | user profile, `kc2tTelegramId`, group membership, password write |
-| Keycloak | one or two nodes | realm, LDAP federation, OIDC provider for the cabinet, session logout |
-| Reverse proxy | Angie reverse proxy or Cloudflare Tunnel (`cloudflared`) | public HTTPS edge for Keycloak and kc2t; both paths verified |
+| `kc2t-provider.jar` | внутри Keycloak | аутентификатор `kc2t-telegram`, страница ожидания, опрос, форма кода восстановления, темы `kc2t` и `kc2t-v2` |
+| `kc2t` | один процесс на узел | обычные HTTP-страницы, SPI API, Telegram-бот, LDAPS-клиент, клиент Keycloak Admin |
+| PostgreSQL | общая база данных | challenges, чаты, ссылки сброса, коды восстановления, аудит, lease |
+| AD DS 2025 | контроллеры домена | профиль пользователя, `kc2tTelegramId`, членство в группах, запись пароля |
+| Keycloak | один или два узла | realm, федерация LDAP, OIDC-провайдер для кабинета, logout сессий |
+| Обратный прокси | Angie reverse proxy или Cloudflare Tunnel (`cloudflared`) | публичный HTTPS-вход для Keycloak и kc2t; поддерживаются оба варианта |
 
-The provider and the service talk over HTTP with a shared bearer token. The
-browser never calls the SPI API; it only sees the Keycloak pages and the kc2t
-pages. kc2t does not terminate TLS: it listens on plain HTTP behind a trusted
-proxy or tunnel, and `KC2T_PUBLIC_URL` fixes the external HTTPS origin. The
-confirmed deployment scheme sets `browserFlow=kc2t browser` realm-wide and
-`kc2t.forgot.url=https://<public-host>/forgot` in every realm; verified ingress
-paths are an Angie reverse proxy and a Cloudflare Tunnel on one public hostname.
+Провайдер и сервис общаются по HTTP с общим bearer-токеном. Браузер никогда не
+вызывает SPI API; он видит только страницы Keycloak и страницы kc2t. kc2t не
+завершает TLS: он слушает plain HTTP за доверенным прокси или туннелем, а
+`KC2T_PUBLIC_URL` фиксирует внешний HTTPS origin. Поддерживаемая схема
+развёртывания задаёт `browserFlow=kc2t browser` на уровне realm и
+`kc2t.forgot.url=https://<public-host>/forgot` в каждом realm; поддерживаемые
+варианты входа — Angie reverse proxy и Cloudflare Tunnel на одном публичном
+hostname.
 
-## Trust boundaries
+## Границы доверия
 
-| Boundary | What crosses it | Control |
+| Граница | Что пересекает | Контроль |
 | --- | --- | --- |
-| Browser to Keycloak | password, OIDC callback | Keycloak TLS at the proxy, realm policies, `prompt=login` |
-| Browser to kc2t | forgot form, reset form, cabinet pages, Mini App exchange | sealed cookies, CSRF token, TLS at the proxy or tunnel |
-| Keycloak to kc2t | challenge create, state, consume, recovery verify | one listener `KC2T_HTTP_ADDR`, bearer service token, listener contract in [docs/REVERSE-PROXY.md](REVERSE-PROXY.md) |
-| kc2t to Telegram | messages, buttons, `getUpdates` | bot token, one polling owner |
-| kc2t to AD | LDAPS bind, search, `unicodePwd` | `svc-kc2t`, limited delegation |
-| kc2t to PostgreSQL | DSN, queries | database credentials, network policy |
-| Operator to kc2t | `kc2tctl`, metrics, probes | private listener `KC2T_ADMIN_ADDR` (`127.0.0.1:8081` by default), admin token |
+| Браузер → Keycloak | пароль, OIDC callback | TLS Keycloak на прокси, политики realm, `prompt=login` |
+| Браузер → kc2t | форма восстановления, форма сброса, страницы кабинета, обмен Mini App | sealed cookies, CSRF-токен, TLS на прокси или в туннеле |
+| Keycloak → kc2t | создание challenge, состояние, consume, проверка кода восстановления | один слушатель `KC2T_HTTP_ADDR`, bearer service token, контракт слушателя в [docs/REVERSE-PROXY.md](REVERSE-PROXY.md) |
+| kc2t → Telegram | сообщения, кнопки, `getUpdates` | токен бота, единственный владелец polling |
+| kc2t → AD | LDAPS bind, поиск, `unicodePwd` | `svc-kc2t`, ограниченное делегирование |
+| kc2t → PostgreSQL | DSN, запросы | учётные данные базы данных, сетевая политика |
+| Оператор → kc2t | `kc2tctl`, метрики, пробы | приватный слушатель `KC2T_ADMIN_ADDR` (`127.0.0.1:8081` по умолчанию), admin token |
 
-## Listener contract
+## Контракт слушателей
 
-`KC2T_HTTP_ADDR` is the single public and SPI HTTP listener. Its default is
-`127.0.0.1:8080`. `KC2T_ADMIN_ADDR` is a separate private listener and stays on
-loopback; its default is `127.0.0.1:8081`. Both the reverse proxy and the
-Keycloak SPI reach the same HTTP listener through the layout described in
+`KC2T_HTTP_ADDR` — единственный публичный HTTP-слушатель и слушатель SPI. По
+умолчанию он равен `127.0.0.1:8080`. `KC2T_ADMIN_ADDR` — отдельный приватный
+слушатель, он остаётся на loopback; по умолчанию `127.0.0.1:8081`. И обратный
+прокси, и Keycloak SPI обращаются к одному HTTP-слушателю по схеме, описанной в
 [docs/REVERSE-PROXY.md](REVERSE-PROXY.md):
 
-- single node: loopback bind for a local proxy, Keycloak and SPI;
-- two nodes behind Angie: `0.0.0.0:8090` with the host firewall allowing only
-  loopback and the Angie source, and `service_url=http://127.0.0.1:8090` in
-  the realm execution config on both nodes;
-- node-address bind: the firewall allows only the proxy and loopback, and the
-  SPI `service_url` is the address reachable from both Keycloak nodes.
+- один узел: привязка к loopback для локального прокси, Keycloak и SPI;
+- два узла за Angie: `0.0.0.0:8090`, при этом firewall хоста разрешает только
+  loopback и источник Angie, а `service_url=http://127.0.0.1:8090` задан в
+  конфигурации execution realm на обоих узлах;
+- привязка к адресу узла: firewall разрешает только прокси и loopback, а SPI
+  `service_url` — адрес, доступный с обоих узлов Keycloak.
 
-There is no hidden NAT or DNAT in the product.
+Скрытого NAT или DNAT в продукте нет.
 
-## Browser login
+## Вход через браузер
 
-1. The user opens the cabinet. The client sends the authorization request with
-   `response_type=code`, `state`, `nonce`, PKCE S256 and `prompt=login`.
-2. kc2t stores the request in a sealed cookie for 10 minutes and redirects to
-   Keycloak.
-3. The realm-wide `browserFlow` is `kc2t browser`; Keycloak runs that flow:
-   `auth-cookie` is `ALTERNATIVE` and the `kc2t forms` subflow is `ALTERNATIVE`.
-   Inside `kc2t forms`, the Username Password Form and `kc2t-telegram` are both
-   `REQUIRED`.
-4. `kc2t-telegram` calls `POST /api/v1/challenges` with the user login and
-   locale. The service checks AD, the configured group (DN in
-   `KC2T_AD_GROUP_DN`), the Telegram ID and the activated chat, then queues one
-   message with Approve and Cancel buttons.
-5. The waiting page reloads itself every 2 seconds and asks
-   `GET /api/v1/challenges/{id}` with the per-challenge token. The challenge
-   expires after 120 seconds.
-6. The button press approves or denies the challenge. The provider consumes an
-   approved challenge exactly once with `POST /api/v1/challenges/{id}/consume`
-   and calls `context.success()`.
-7. Keycloak redirects to `/auth/callback`. kc2t checks `state`, exchanges the
-   code with the PKCE verifier, verifies the ID token signature and claims, and
-   opens the cabinet session.
+1. Пользователь открывает кабинет. Клиент отправляет authorization request с
+   `response_type=code`, `state`, `nonce`, PKCE S256 и `prompt=login`.
+2. kc2t сохраняет запрос в sealed cookie на 10 минут и перенаправляет в Keycloak.
+3. `browserFlow` уровня realm равен `kc2t browser`; Keycloak выполняет этот
+   flow: `auth-cookie` имеет тип `ALTERNATIVE`, subflow `kc2t forms` —
+   `ALTERNATIVE`. Внутри `kc2t forms` форма Username Password Form и
+   `kc2t-telegram` обе имеют тип `REQUIRED`.
+4. `kc2t-telegram` вызывает `POST /api/v1/challenges` с логином пользователя и
+   локалью. Сервис проверяет AD, настроенную группу (DN в `KC2T_AD_GROUP_DN`),
+   Telegram ID и активированный чат, затем ставит в очередь одно сообщение с
+   кнопками Approve и Cancel.
+5. Страница ожидания перезагружается каждые 2 секунды и запрашивает
+   `GET /api/v1/challenges/{id}` с токеном конкретного challenge. Challenge
+   истекает через 120 секунд.
+6. Нажатие кнопки одобряет или отклоняет challenge. Провайдер потребляет
+   одобренный challenge ровно один раз через `POST /api/v1/challenges/{id}/consume`
+   и вызывает `context.success()`.
+7. Keycloak перенаправляет на `/auth/callback`. kc2t проверяет `state`,
+   обменивает code с PKCE verifier, проверяет подпись и claims ID token и
+   открывает сессию кабинета.
 
-A repeated consume answers 409. An unknown status, a timeout or a non-2xx answer
-fails the login closed.
+Повторный consume отвечает 409. Неизвестный статус, таймаут или ответ не 2xx
+переводят вход в состояние отказа (fail closed).
 
-## Mini App login
+## Вход через Mini App
 
-The Telegram web view cannot keep a cross-domain Keycloak cookie. The Mini App
-therefore skips the OIDC redirect:
+Веб-представление Telegram не может сохранять кросс-доменную cookie Keycloak.
+Поэтому Mini App пропускает OIDC-редирект:
 
-1. `/tma` loads the Mini App page and sends the Telegram `initData` to
-   `POST /auth/tma` as a same-origin request.
-2. The service rebuilds the HMAC from the bot token. `auth_date` must be no older
-   than 5 minutes; the client clock may run 60 seconds ahead.
-3. The service finds the AD user by `kc2tTelegramId`, checks the group and the
-   activated chat, and opens the same sealed cabinet session for 2 hours.
-4. Every later page request rechecks the Telegram binding, the chat and the
-   group. A changed attribute, a blocked bot or a removed group closes the
-   cabinet on the next request.
+1. `/tma` загружает страницу Mini App и отправляет Telegram `initData` на
+   `POST /auth/tma` как same-origin запрос.
+2. Сервис заново вычисляет HMAC из токена бота. `auth_date` должен быть не
+   старше 5 минут; часы клиента могут идти вперёд на 60 секунд.
+3. Сервис находит пользователя AD по `kc2tTelegramId`, проверяет группу и
+   активированный чат и открывает ту же sealed-сессию кабинета на 2 часа.
+4. Каждый последующий запрос страницы заново проверяет привязку Telegram, чат и
+   группу. Изменённый атрибут, заблокированный бот или удалённая группа закрывают
+   кабинет при следующем запросе.
 
-A failed exchange answers `webapp_not_linked`, `webapp_not_activated`,
-`access_denied` or `rate_limited`. The endpoint stops after 10 attempts per
-minute per address.
+Неудачный обмен отвечает `webapp_not_linked`, `webapp_not_activated`,
+`access_denied` или `rate_limited`. Endpoint прекращает обработку после 10
+попыток в минуту с одного адреса.
 
-## Forgot and reset
+## Восстановление и сброс пароля
 
-1. `POST /forgot` accepts a login or an email and always answers the same text:
-   if the account exists and Telegram works, a message was sent.
-2. The service applies the forgot limits, creates a password-reset challenge and
-   returns a sealed reference. A request that created nothing still returns a
-   reference with an empty id.
-3. `/forgot/wait?ref=...` reloads every 2 seconds through a native `<meta
-   refresh>` and shows `pending`, `sent` or `expired` for 2 minutes. The page
-   cannot distinguish an existing account from a missing one.
-4. The Telegram message approves the reset. The service creates a one-time link
-   valid for 15 minutes and sends it to the same chat.
-5. `/reset/{token}` shows the policy and the form. A successful submit writes
-   `unicodePwd` through `svc-kc2t`, marks the link completed and logs out the
-   Keycloak sessions.
-6. Five failed submissions cancel the link. An expired or used link answers the
-   state page, not a form.
+1. `POST /forgot` принимает логин или email и всегда отвечает одним и тем же
+   текстом: если учётная запись существует и Telegram работает, сообщение
+   отправлено.
+2. Сервис применяет лимиты forgot, создаёт challenge сброса пароля и возвращает
+   sealed-ссылку. Запрос, не создавший challenge, всё равно возвращает ссылку с
+   пустым id.
+3. `/forgot/wait?ref=...` перезагружается каждые 2 секунды через нативный
+   `<meta refresh>` и показывает `pending`, `sent` или `expired` в течение
+   2 минут. Страница не может отличить существующую учётную запись от
+   отсутствующей.
+4. Сообщение в Telegram одобряет сброс. Сервис создаёт одноразовую ссылку,
+   действительную 15 минут, и отправляет её в тот же чат.
+5. `/reset/{token}` показывает политику и форму. Успешная отправка записывает
+   `unicodePwd` через `svc-kc2t`, помечает ссылку завершённой и выполняет logout
+   сессий Keycloak.
+6. Пять неудачных отправок аннулируют ссылку. Истёкшая или использованная ссылка
+   показывает страницу состояния, а не форму.
 
-`svc-kc2t` cannot write `pwdLastSet`. The reset is not marked as a forced
-change; the answer carries `forced_change: false`, and the old password may keep
-working for a short time.
+`svc-kc2t` не может записывать `pwdLastSet`. Сброс не помечается как
+принудительная смена; ответ содержит `forced_change: false`, и старый пароль
+может ещё некоторое время работать.
 
-## Recovery codes
+## Коды восстановления
 
-A login that lost its Telegram path can use a recovery code on the waiting page:
+Вход, потерявший доступ к Telegram, может использовать код восстановления на
+странице ожидания:
 
-1. The provider posts the typed code to `POST /api/v1/recovery/verify`.
-2. The service normalises the code, finds it in the active batch, and marks it
-   used in one transaction.
-3. Generation of a new batch requires a separate Telegram confirmation. Ten codes
-   of 10 base32 characters are shown once; the previous batch is revoked.
-4. Five wrong codes lock the account for 15 minutes. The counter is derived from
-   `audit`, so a restart does not reset it.
+1. Провайдер отправляет введённый код на `POST /api/v1/recovery/verify`.
+2. Сервис нормализует код, находит его в активном пакете и помечает
+   использованным в одной транзакции.
+3. Генерация нового пакета требует отдельного подтверждения в Telegram. Десять
+   кодов по 10 символов base32 показываются один раз; предыдущий пакет
+   отзывается.
+4. Пять неверных кодов блокируют учётную запись на 15 минут. Счётчик строится по
+   `audit`, поэтому перезапуск его не сбрасывает.
 
-The codes are stored as HMAC-SHA256 with `recovery-code.key`, which lives outside
-the database.
+Коды хранятся как HMAC-SHA256 с `recovery-code.key`, который находится вне базы
+данных.
 
-## Cabinet session and revocation
+## Сессия кабинета и отзыв
 
-| Value | Lifetime | Storage |
+| Значение | Время жизни | Хранилище |
 | --- | --- | --- |
-| Authorization request (state, nonce, PKCE verifier) | 10 minutes | sealed cookie `Path=/auth`, `SameSite=None; Secure` |
-| Cabinet session | 8 hours | sealed cookie `HttpOnly; Secure; SameSite=Lax` |
-| Mini App session | 2 hours | the same sealed session format |
-| `id_token_hint` for logout | 12 hours | sealed cookie `Path=/auth` |
+| Authorization request (state, nonce, PKCE verifier) | 10 минут | sealed cookie `Path=/auth`, `SameSite=None; Secure` |
+| Сессия кабинета | 8 часов | sealed cookie `HttpOnly; Secure; SameSite=Lax` |
+| Сессия Mini App | 2 часа | тот же формат sealed-сессии |
+| `id_token_hint` для logout | 12 часов | sealed cookie `Path=/auth` |
 
-The session is encrypted with AES-256-GCM under `secret.key`. It is not a bearer
-token by itself: every cabinet page calls `AuthorizeSession`, which rechecks the
-directory. A webapp session rechecks `kc2tTelegramId`, the chat and the group; a
-browser session rechecks the login and the group. A failed recheck writes
-`cabinet.access_denied` and ends the session.
+Сессия шифруется AES-256-GCM под `secret.key`. Сама по себе она не служит
+bearer-токеном: каждая страница кабинета вызывает `AuthorizeSession`, который
+заново проверяет директорию. Сессия webapp заново проверяет `kc2tTelegramId`,
+чат и группу; сессия браузера заново проверяет логин и группу. Неудачная
+проверка записывает `cabinet.access_denied` и завершает сессию.
 
-## Data model
+## Модель данных
 
-Schema version 5. Migrations are additive; an older binary keeps serving.
+Версия схемы 5. Миграции аддитивные; старая версия бинарника продолжает
+работать.
 
-| Table | Key fields | Purpose |
+| Таблица | Ключевые поля | Назначение |
 | --- | --- | --- |
-| `challenges` | id, token hash, kind, realm, user key, Telegram id, nonce, status, expiry | one confirmation request |
-| `chats` | Telegram id, activation time, blocked time, timezone offset | a bot chat that pressed Start |
-| `deliveries` | challenge id, attempts, next attempt, last error | Telegram send queue |
-| `password_resets` | challenge id, token hash, status, attempts, expiry | one-time reset links |
-| `recovery_batches`, `recovery_codes` | user key, batch, code HMAC, used time | recovery codes |
-| `audit` | ts, realm, user key, username, challenge id, action, details, ip | decisions and access checks |
-| `leases` | name, owner, epoch, acquired, renewed, expires | background role |
+| `challenges` | id, token hash, kind, realm, user key, Telegram id, nonce, status, expiry | один запрос подтверждения |
+| `chats` | Telegram id, activation time, blocked time, timezone offset | чат бота, нажавший Start |
+| `deliveries` | challenge id, attempts, next attempt, last error | очередь отправки в Telegram |
+| `password_resets` | challenge id, token hash, status, attempts, expiry | одноразовые ссылки сброса |
+| `recovery_batches`, `recovery_codes` | user key, batch, code HMAC, used time | коды восстановления |
+| `audit` | ts, realm, user key, username, challenge id, action, details, ip | решения и проверки доступа |
+| `leases` | name, owner, epoch, acquired, renewed, expires | фоновая роль |
 
-Retention: challenges 30 days, audit 365 days, deliveries 7 days. A pending
-challenge is never removed.
+Хранение: challenges 30 дней, аудит 365 дней, deliveries 7 дней. Ожидающий
+challenge никогда не удаляется.
 
-## HA and the lease
+## HA и lease
 
-HTTP is active/active on both nodes. The background role is exclusive:
+HTTP работает в режиме active/active на обоих узлах. Фоновая роль эксклюзивна:
 
-- `telegram-poller` is a row in `leases` with an epoch;
-- acquisition is conditional on an expired row or the same owner, and increments
-  the epoch;
-- the owner renews every 10 seconds and needs 30 seconds without a renewal to
-  lose the role;
-- the holder runs long polling, delivery retries and retention;
-- a graceful stop releases the role immediately; a crash costs up to 30 seconds.
+- `telegram-poller` — строка в `leases` с epoch;
+- захват возможен, только если строка истекла или принадлежит тому же владельцу,
+  и увеличивает epoch;
+- владелец продлевает lease каждые 10 секунд; для потери роли нужно 30 секунд без
+  продления;
+- держатель выполняет long polling, повторные доставки и очистку по retention;
+- корректная остановка освобождает роль сразу; сбой стоит до 30 секунд.
 
-Two pollers with the same bot token would cause `Conflict: terminated by other
-getUpdates request`. The lease prevents that. Both nodes need the same
-`secret.key` to read sealed cookies, and the same PostgreSQL for state.
+Два процесса polling с одним токеном бота вызовут
+`Conflict: terminated by other getUpdates request`. Lease этого не допускает.
+Обоим узлам нужен один `secret.key` для чтения sealed cookies и одна PostgreSQL
+для состояния.
 
-## API surface
+## API
 
-The public contract is `api/openapi.yaml`, version `0.3.1`. These paths are in
-the contract:
+Публичный контракт — `api/openapi.yaml`, версия `0.3.1`. В контракт входят эти
+пути:
 
-| Path | Purpose |
+| Путь | Назначение |
 | --- | --- |
 | `GET /healthz` | liveness |
-| `GET /readyz` | readiness, 503 when PostgreSQL is down |
-| `POST /api/v1/challenges` | create a login challenge |
-| `GET /api/v1/challenges/{id}` | read the state |
-| `POST /api/v1/challenges/{id}/consume` | consume an approved challenge once |
-| `POST /api/v1/recovery/verify` | check a recovery code |
+| `GET /readyz` | readiness, 503 при недоступной PostgreSQL |
+| `POST /api/v1/challenges` | создать challenge входа |
+| `GET /api/v1/challenges/{id}` | прочитать состояние |
+| `POST /api/v1/challenges/{id}/consume` | потребить одобренный challenge один раз |
+| `POST /api/v1/recovery/verify` | проверить код восстановления |
 
-The SPI side of the same calls is described in `provider/SPI-API.md`. The service
-mirrors that document; a field change goes through the OpenAPI file first.
+SPI-сторона тех же вызовов описана в `provider/SPI-API.md`. Сервис повторяет
+этот документ; изменение поля сначала проходит через файл OpenAPI.
 
-These paths are internal and are not in the public OpenAPI:
+Эти пути внутренние и не входят в публичный OpenAPI:
 
-| Path | Purpose |
+| Путь | Назначение |
 | --- | --- |
-| `GET/POST /forgot`, `GET /forgot/wait` | forgot flow |
-| `GET/POST /reset/{token}` | one-time reset |
-| `GET /tma`, `POST /auth/tma` | Mini App entry and exchange |
-| `/auth/login`, `/auth/callback`, `/auth/logout`, `/auth/signed-out` | cabinet OIDC |
-| `/cabinet`, `/cabinet/password`, `/cabinet/recovery`, `/cabinet/history` | cabinet pages |
-| `/admin/v1/*` | private admin API |
-| `/metrics` | Prometheus on the private listener |
+| `GET/POST /forgot`, `GET /forgot/wait` | flow восстановления |
+| `GET/POST /reset/{token}` | одноразовый сброс |
+| `GET /tma`, `POST /auth/tma` | вход Mini App и обмен |
+| `/auth/login`, `/auth/callback`, `/auth/logout`, `/auth/signed-out` | OIDC кабинета |
+| `/cabinet`, `/cabinet/password`, `/cabinet/recovery`, `/cabinet/history` | страницы кабинета |
+| `/admin/v1/*` | приватный admin API |
+| `/metrics` | Prometheus на приватном слушателе |
 
-The contract types `ip` as IPv4. A request through a dual-stack proxy can carry
-IPv6; the service stores the address as a string. Treat the field as display
-data, not as an IPv4 assertion.
+В контракте `ip` типизирован как IPv4. Запрос через dual-stack прокси может
+нести IPv6; сервис хранит адрес как строку. Относитесь к полю как к отображаемым
+данным, а не как к утверждению об IPv4.
 
-## Failure behaviour
+## Поведение при сбоях
 
-- The API is unreachable: the provider shows the service-unavailable page.
-- The challenge expired or was consumed: the failure page.
-- Telegram delivery fails: up to 3 attempts, then `delivery_failed`; the login
-  fails closed.
-- AD is unreachable: the user cannot be resolved; the provider refuses.
-- PostgreSQL is down: `/readyz` answers 503; the process stays up.
-- The lease is lost: the replica stops background work; HTTP keeps serving.
-- A rate limit or a delivery problem is a soft refusal: the user sees the form or
-  the wait page, and Keycloak does not count a failed login attempt.
+- API недоступен: провайдер показывает страницу недоступности сервиса.
+- Challenge истёк или уже потреблён: страница ошибки.
+- Доставка в Telegram не удалась: до 3 попыток, затем `delivery_failed`; вход
+  завершается отказом (fail closed).
+- AD недоступен: пользователь не может быть разрешён; провайдер отказывает.
+- PostgreSQL недоступна: `/readyz` отвечает 503; процесс продолжает работать.
+- Lease потерян: реплика прекращает фоновую работу; HTTP продолжает
+  обслуживаться.
+- Лимит частоты или проблема доставки — мягкий отказ: пользователь видит форму
+  или страницу ожидания, а Keycloak не засчитывает неудачную попытку входа.
 
-## Deployment forms
+## Формы развёртывания
 
-| Form | Shape | Use |
+| Форма | Состав | Использование |
 | --- | --- | --- |
-| systemd single node | Keycloak, kc2t, PostgreSQL and one proxy on one host | small installation |
-| systemd two nodes | two Keycloak and kc2t nodes, shared PostgreSQL and `secret.key`, one public hostname | HA |
+| systemd, один узел | Keycloak, kc2t, PostgreSQL и один прокси на одном хосте | небольшая установка |
+| systemd, два узла | два узла Keycloak и kc2t, общие PostgreSQL и `secret.key`, один публичный hostname | HA |
 
-The public product has no official Docker image or Docker Compose deployment.
-It is an operating-system service plus a Keycloak provider; the administrator
-provides AD DS, PostgreSQL, Keycloak, TLS termination, reverse proxy or tunnel,
-DNS, firewalls and backups. Manual systemd steps are in
-[deploy/README.md](../deploy/README.md) and [docs/INSTALL.md](INSTALL.md).
+Публичный продукт не поставляет официальных Docker-образа или развёртывания
+Docker Compose. Это сервис операционной системы плюс провайдер Keycloak;
+администратор предоставляет AD DS, PostgreSQL, Keycloak, завершение TLS,
+обратный прокси или туннель, DNS, firewall и резервные копии. Ручные шаги
+systemd — в [deploy/README.md](../deploy/README.md) и
+[docs/INSTALL.md](INSTALL.md).
 
-Open items and unverified behaviour are listed in
-[docs/OPERATIONS.md](OPERATIONS.md#known-limitations).
+Ограничения описаны в [docs/OPERATIONS.md](OPERATIONS.md#ограничения).

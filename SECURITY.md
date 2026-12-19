@@ -1,11 +1,13 @@
-# Security policy
+# Политика безопасности
 
-Report vulnerabilities privately to the repository owner, not through a public
-issue. Include the kc2t version (`kc2t -version`), configuration without
-secrets, and reproduction steps.
+Русский | [English](SECURITY.en.md)
 
-Threat model, controls and hardening checklist:
+Сообщайте об уязвимостях приватно владельцу репозитория, не через публичный
+issue. Укажите версию kc2t (`kc2t -version`), конфигурацию без секретов и шаги
+воспроизведения.
+
+Модель угроз, меры защиты и чек-лист усиления:
 [docs/SECURITY.md](docs/SECURITY.md).
 
-Release verification: checksums and the bundle signature are described in
-[docs/INSTALL.md](docs/INSTALL.md) and in the release assets.
+Проверка релиза: контрольные суммы и подпись комплекта описаны в
+[docs/INSTALL.md](docs/INSTALL.md) и в релизных ассетах.

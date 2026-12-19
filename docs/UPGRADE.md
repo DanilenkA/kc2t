@@ -1,94 +1,66 @@
 # UPGRADE
 
-## Before an upgrade
+Русский | [English](UPGRADE.en.md)
 
-1. Read [docs/CHANGELOG.md](../CHANGELOG.md) and the compatibility table in
-   [docs/INSTALL.md](INSTALL.md#compatibility-matrix).
-2. Confirm the target Keycloak version is in the table. A version outside the
-   table is unverified, not "probably fine".
-3. Take a database backup and copy `secret.key` and `recovery-code.key`.
-4. Unpack the bundle and check it:
+## Перед обновлением
+
+1. Прочитайте [docs/CHANGELOG.md](../CHANGELOG.md) и таблицу поддерживаемых версий в [docs/INSTALL.md](INSTALL.md#поддерживаемые-версии-keycloak).
+2. Убедитесь, что целевая версия Keycloak есть в таблице. Версия, которой нет в таблице, не входит в число поддерживаемых.
+3. Сделайте резервную копию базы данных и скопируйте `secret.key` и `recovery-code.key`.
+4. Распакуйте бандл и проверьте его:
 
    ```bash
    sha256sum -c SHA256SUMS
    ```
 
-   `MANIFEST.json` lists every file with its hash.
+   `MANIFEST.json` перечисляет все файлы с их хешами.
 
-Release v0.1.0 is signed. Verify `SHA256SUMS.sig` with `release-key.asc` and
-check the archive checksums with `sha256sum -c SHA256SUMS` before unpacking
-(see [README.md](../README.md#release-assets)). After unpacking, check the inner
-`SHA256SUMS` again.
+Релиз v0.1.0 подписан. Проверьте `SHA256SUMS.sig` с помощью `release-key.asc` и контрольные суммы архива командой `sha256sum -c SHA256SUMS` до распаковки (см. [README.md](../README.md#релизные-ассеты)). После распаковки проверьте внутренний `SHA256SUMS` ещё раз.
 
-## Order of a release
+## Порядок выпуска
 
-The schema is additive, so an older binary keeps serving while the new one is
-rolled out. Apply the migration once on one node before the new binary starts.
+Схема аддитивна, поэтому старый бинарник продолжает обслуживать запросы, пока новый раскатывается. Примените миграцию один раз на одном узле до запуска нового бинарника.
 
-1. Stop the old poller on the node that holds the lease, or let the release
-   handle it: the new binary takes the lease with a new epoch.
-2. Apply the migrations on one node only. In the two-node form both nodes keep
-   `KC2T_DB_MIGRATE_ON_START=false` in normal operation, so on the chosen node
-   edit `/etc/kc2t/kc2t.env` temporarily:
+1. Остановите старый poller на узле, который держит lease, или доверьте это релизу: новый бинарник берёт lease с новой эпохой (epoch).
+2. Примените миграции только на одном узле. В двухузловой форме оба узла держат `KC2T_DB_MIGRATE_ON_START=false` в обычной работе, поэтому на выбранном узле временно отредактируйте `/etc/kc2t/kc2t.env`:
 
    ```ini
    KC2T_DB_MIGRATE_ON_START=true
    ```
 
-   Restart `kc2t` there and wait for the log line `database migrations applied`.
-   Then set the flag back to `false` and restart the same node.
+   Перезапустите `kc2t` на этом узле и дождитесь строки журнала `database migrations applied`. Затем верните флаг в `false` и перезапустите тот же узел.
 
-3. Install the new binary on the first node, restart, and wait for `/readyz`.
-4. Repeat on the second node. The second node starts with
-   `KC2T_DB_MIGRATE_ON_START=false`; the schema is already at the new version.
-5. Install the provider JAR on each Keycloak node, run `kc.sh build` and restart
-   Keycloak one node at a time.
-6. Reconcile the realm manually in the Keycloak console or Admin API: check the
-   `kc2t-spi` execution config, `kc2t-cabinet` redirect URIs, realm-wide
-   `browserFlow=kc2t browser`, the `kc2t.forgot.url` realm attribute, and the
-   `kc2t-admin` client in every realm in `KC2T_ALLOWED_REALMS`. Check the login
-   page.
+3. Установите новый бинарник на первом узле, перезапустите его и дождитесь `/readyz`.
+4. Повторите на втором узле. Второй узел стартует с `KC2T_DB_MIGRATE_ON_START=false`; схема уже на новой версии.
+5. Установите provider JAR на каждом узле Keycloak, запустите `kc.sh build` и перезапустите Keycloak по одному узлу за раз.
+6. Сверьте realm вручную в консоли Keycloak или через Admin API: проверьте конфигурацию execution `kc2t-spi`, redirect URI `kc2t-cabinet`, `browserFlow=kc2t browser` на уровне realm, атрибут realm `kc2t.forgot.url` и клиент `kc2t-admin` в каждом realm из `KC2T_ALLOWED_REALMS`. Проверьте страницу входа.
 
-For a single-node systemd service, step 2 edits `/etc/kc2t/kc2t.env` on the same
-node. On every node keep `KC2T_DB_MIGRATE_ON_START=false` after the one-shot
-migration.
+Для одноузлового systemd-сервиса шаг 2 редактирует `/etc/kc2t/kc2t.env` на том же узле. На каждом узле после разовой миграции держите `KC2T_DB_MIGRATE_ON_START=false`.
 
-## Schema versions
+## Версии схемы
 
-| Schema | Migration | Content |
+| Схема | Миграция | Содержимое |
 | --- | --- | --- |
 | 1 | `00001` | `kc2t_meta` |
-| 2 | `00002` | challenges, chats, password-reset links, deliveries, audit |
-| 3 | `00003` | recovery batches and codes |
-| 4 | `00004` | chat timezone |
-| 5 | `00005` | leases and epoch |
+| 2 | `00002` | challenge, чаты, ссылки сброса пароля, доставки, аудит |
+| 3 | `00003` | пакеты и коды восстановления |
+| 4 | `00004` | часовой пояс чата |
+| 5 | `00005` | lease и epoch |
 
-The binary does not refuse to serve on an old schema. When the schema is behind
-the required version 5, it logs `database schema is behind the binary` with both
-versions. Apply the migration during the release; an older schema leaves new
-features without their tables.
+Бинарник не отказывается обслуживать запросы на старой схеме. Когда схема отстаёт от требуемой версии 5, он пишет в журнал `database schema is behind the binary` с обеими версиями. Примените миграцию во время выпуска; на старой схеме новые функции остаются без своих таблиц.
 
-## Keycloak upgrade and provider changes
+## Обновление Keycloak и изменения провайдера
 
-1. Stop one Keycloak node.
-2. Replace the distribution, keep `providers/kc2t-provider.jar`, and run
-   `bin/kc.sh build`.
-3. Start the node, wait for the admin API, and check the login page.
-4. Repeat on the second node.
+1. Остановите один узел Keycloak.
+2. Замените дистрибутив, установите `kc2t-provider.jar` из релизного бандла, поддерживающего целевую версию, в `providers/kc2t-provider.jar` и выполните `bin/kc.sh build`.
+3. Запустите узел, дождитесь Admin API и проверьте страницу входа.
+4. Повторите на втором узле.
 
-The theme carries its own copies of `login.ftl`, `template.ftl` and
-`theme-resources.ftl`. A Keycloak minor upgrade can change the base templates.
-Compare the copies with the new base, update them, and rebuild the JAR with
-`make provider KEYCLOAK_PRIMARY_VERSION=<new>`. The matrix in
-[docs/KEYCLOAK.md](KEYCLOAK.md#version-matrix) is the check that the copies still
-render.
+Тема содержит собственные копии `login.ftl`, `template.ftl` и `theme-resources.ftl`. Минорное обновление Keycloak может изменить базовые шаблоны. При обновлении Keycloak ставьте `kc2t-provider.jar` из релизного бандла, поддерживающего целевую версию, и сверяйтесь с таблицей поддерживаемых версий в [docs/INSTALL.md](INSTALL.md#поддерживаемые-версии-keycloak). Шаги `bin/kc.sh build`, перезапуск по одному узлу и проверка страницы входа остаются прежними.
 
-The provider JAR is independent of the installation domain. Changing the public
-domain updates `KC2T_PUBLIC_URL` on the service and the realm attribute
-`kc2t.forgot.url` in every realm; it does not require rebuilding the JAR or
-running `kc.sh build`.
+Provider JAR не зависит от домена установки. При изменении публичного домена обновляются `KC2T_PUBLIC_URL` в сервисе и атрибут realm `kc2t.forgot.url` в каждом realm; пересборка JAR и запуск `kc.sh build` не требуются.
 
-## Rollback
+## Откат
 
 ```bash
 install -m 0755 /opt/kc2t/kc2t.prev /opt/kc2t/kc2t
@@ -96,17 +68,13 @@ systemctl restart kc2t
 curl -fsS http://127.0.0.1:8081/readyz
 ```
 
-Keep the previous binary as `/opt/kc2t/kc2t.prev` whenever a new binary is
-installed. A rollback of the binary does not roll back the schema; the schema is
-additive on purpose. Do not run down-migrations during a rollback.
+Храните предыдущий бинарник как `/opt/kc2t/kc2t.prev` при каждой установке нового бинарника. Откат бинарника не откатывает схему; схема намеренно аддитивна. Не запускайте down-миграции при откате.
 
-Rolling back the provider JAR is the same: restore the previous JAR, run
-`kc.sh build`, restart Keycloak. Keep the previous JAR next to the bundle.
+Откат provider JAR выполняется так же: восстановите предыдущий JAR, запустите `kc.sh build`, перезапустите Keycloak. Храните предыдущий JAR рядом с бандлом.
 
-## After the upgrade
+## После обновления
 
-- Log in once with a real account and approve the message in Telegram.
-- Open the cabinet in the Mini App.
-- Run a password reset for a test account and a recovery-code login.
-- Check `audit` for errors in the first hour and confirm the schema version in
-  the service log.
+- Войдите один раз с рабочей учётной записью и подтвердите сообщение в Telegram.
+- Откройте кабинет в Mini App.
+- Запустите сброс пароля для рабочей учётной записи и вход по коду восстановления.
+- Проверьте `audit` на ошибки в течение первого часа и убедитесь в версии схемы в журнале сервиса.

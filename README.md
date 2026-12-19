@@ -1,126 +1,127 @@
 # kc2t
 
-**kc2t is a standalone Telegram second factor, password reset and recovery
-service for Keycloak.** It works with AD DS over LDAPS and any Keycloak realm;
-it does not depend on portalAWG3 or another management panel. Keycloak remains
-the identity provider and keeps the passwords, roles and browser sessions.
+Русский | [English](README.en.md)
 
-Release: **v0.1.0**. See [CHANGELOG.md](CHANGELOG.md) and the release assets for
-the signed bundle, checksums, signature and release key.
+**kc2t — автономный сервис для Keycloak: второй фактор через Telegram, сброс
+пароля и восстановление доступа.** Он работает с AD DS по LDAPS и с любым
+realm Keycloak и не зависит от portalAWG3 или другой панели управления.
+Keycloak остаётся провайдером идентификации и хранит пароли, роли и браузерные
+сессии.
 
-Public repository: <https://github.com/DanilenkA/kc2t>.
+Релиз: **v0.1.0**. Подписанный комплект, контрольные суммы, подпись и ключ
+релиза — в [CHANGELOG.md](CHANGELOG.md) и среди релизных ассетов.
 
-The product is also integrated with portalAWG3 1.5.0 as an optional OIDC
-second factor. The public portal documentation is
-<https://github.com/DanilenkA/awg3-portal>; the deployment and integration guide
-is [docs/PORTALAWG3-INTEGRATION.md](docs/PORTALAWG3-INTEGRATION.md).
+Публичный репозиторий: <https://github.com/DanilenkA/kc2t>.
 
-## Screenshots
+Продукт также интегрируется с portalAWG3 1.5.0 как опциональный второй фактор
+OIDC. Публичная документация портала:
+<https://github.com/DanilenkA/awg3-portal>; руководство по развёртыванию и
+интеграции — [docs/PORTALAWG3-INTEGRATION.md](docs/PORTALAWG3-INTEGRATION.md).
 
-Browser cabinet — profile, Telegram binding, recovery codes and password
-policy:
+## Скриншоты
 
-![kc2t cabinet profile](docs/screenshots/cabinet-profile.png)
+Веб-кабинет — профиль, привязка Telegram, коды восстановления и политика
+паролей:
 
-Password reset page served by kc2t:
+![Профиль кабинета kc2t](docs/screenshots/cabinet-profile.png)
 
-![kc2t forgot password page](docs/screenshots/forgot.png)
+Страница сброса пароля, которую обслуживает kc2t:
 
-## Components
+![Страница «Забыли пароль?» kc2t](docs/screenshots/forgot.png)
 
-| Component | Role |
+## Компоненты
+
+| Компонент | Назначение |
 | --- | --- |
-| `kc2t-provider.jar` | Keycloak SPI: waiting page, polling, recovery-code form, login themes `kc2t` and `kc2t-v2` |
-| `kc2t` | Go service: API, Telegram bot, forgot/reset, cabinet, LDAPS, Keycloak Admin API |
-| PostgreSQL | challenges, chats, reset links, recovery codes, audit and leases |
-| AD DS 2025 | profile, `kc2tTelegramId`, group membership, password reset and change |
-| Keycloak 26.6.4–26.8.2 | realm, LDAP federation, OIDC cabinet, session logout |
-| Reverse proxy | Angie reverse proxy or Cloudflare Tunnel (`cloudflared`); both verified on one public HTTPS hostname |
+| `kc2t-provider.jar` | Keycloak SPI: страница ожидания, опрос, форма кодов восстановления, темы входа `kc2t` и `kc2t-v2` |
+| `kc2t` | сервис на Go: API, Telegram-бот, forgot/reset, кабинет, LDAPS, Keycloak Admin API |
+| PostgreSQL | challenge, чаты, ссылки сброса, коды восстановления, аудит и lease |
+| AD DS 2025 | профиль, `kc2tTelegramId`, членство в группах, сброс и смена пароля |
+| Keycloak 26.6.4–26.8.2 | realm, LDAP-федерация, OIDC-кабинет, выход из сессий |
+| Reverse proxy | Angie reverse proxy или Cloudflare Tunnel (`cloudflared`) на одном публичном HTTPS-hostname |
 
-The service does not terminate TLS. It listens on plain HTTP behind a trusted
-proxy or tunnel; `KC2T_PUBLIC_URL` fixes the external HTTPS origin used in
-reset and cabinet links.
+Сервис не завершает TLS. Он слушает обычный HTTP за доверенным прокси или
+туннелем; `KC2T_PUBLIC_URL` задаёт внешний HTTPS-origin для ссылок сброса и
+кабинета.
 
-The verified deployment scheme uses one public HTTPS hostname and the
-realm-wide `browserFlow=kc2t browser` setting in every realm that uses kc2t.
-Deployment is verified both behind an Angie reverse proxy and through a
-Cloudflare Tunnel (`cloudflared`); both paths use the same hostname for
-Keycloak and kc2t, the same `KC2T_PUBLIC_URL`, and the same realm attribute
-`kc2t.forgot.url`.
+Поддерживаемая схема развёртывания использует один публичный HTTPS hostname и
+realm-wide параметр `browserFlow=kc2t browser` в каждом realm, где применяется
+kc2t. Поддерживаются Angie reverse proxy и Cloudflare Tunnel (`cloudflared`);
+оба варианта используют один hostname для Keycloak и kc2t, один
+`KC2T_PUBLIC_URL` и один атрибут realm `kc2t.forgot.url`.
 
-## What kc2t provides
+## Возможности kc2t
 
-- **Telegram confirmation at sign-in.** After the Keycloak password form, the
-  `kc2t-telegram` execution sends one message with Approve and Cancel buttons.
-  The challenge expires after 120 seconds; a second consume is rejected.
-- **Password reset through Telegram and AD.** `/forgot?realm=<realm>` follows
-  `pending → sent → expired` in `/forgot/wait` and issues a one-time reset link
-  for 15 minutes. The password is written to AD DS over LDAPS by `svc-kc2t`
-  through delegated `unicodePwd`; the service reports `forced_change: false`.
-- **Recovery codes.** Ten one-time codes are generated in the cabinet after a
-  Telegram confirmation, stored as HMAC-SHA256 outside the database and shown
-  once. Five wrong codes lock the account for 15 minutes.
-- **Browser cabinet and Telegram Mini App.** The browser cabinet uses OIDC
-  authorization code with PKCE S256 and a sealed cookie. The Mini App at `/tma`
-  authenticates Telegram `initData` and uses a two-hour sealed session. Every
-  cabinet request rechecks the AD binding and group.
-- **HA-ready service.** HTTP and Mini App replicas are active/active; a shared
-  PostgreSQL lease with an epoch gives one owner for Telegram long polling,
-  delivery and retention. There is no data plane, no VIP and no WireGuard
-  failover in kc2t.
-- **Keycloak themes and multi-realm operation.** Both `kc2t` and `kc2t-v2`
-  login themes are bundled, including fallback pages for a branding theme that
-  does not carry the kc2t templates. `/forgot` and `kc2tctl reset-password`
-  accept realms listed in `KC2T_ALLOWED_REALMS`.
+- **Подтверждение входа через Telegram.** После формы пароля Keycloak execution
+  `kc2t-telegram` отправляет одно сообщение с кнопками «Подтвердить» и
+  «Отмена». Challenge истекает через 120 секунд; повторное использование
+  отклоняется.
+- **Сброс пароля через Telegram и AD.** `/forgot?realm=<realm>` проходит
+  `pending → sent → expired` в `/forgot/wait` и выдаёт одноразовую ссылку
+  сброса на 15 минут. Пароль записывается в AD DS по LDAPS от `svc-kc2t` через
+  делегированный `unicodePwd`; сервис сообщает `forced_change: false`.
+- **Коды восстановления.** Десять одноразовых кодов генерируются в кабинете
+  после подтверждения в Telegram, хранятся как HMAC-SHA256 вне базы данных и
+  показываются один раз. Пять неверных кодов блокируют аккаунт на 15 минут.
+- **Веб-кабинет и Telegram Mini App.** Веб-кабинет использует OIDC
+  authorization code с PKCE S256 и sealed cookie. Mini App на `/tma`
+  аутентифицирует Telegram `initData` и использует двухчасовую sealed-сессию.
+  Каждый запрос кабинета заново проверяет привязку AD и группу.
+- **Сервис с поддержкой HA.** Реплики HTTP и Mini App работают в режиме
+  active/active; разделяемый lease PostgreSQL с epoch даёт одного владельца для
+  long polling Telegram, доставки и retention. В kc2t нет data plane, VIP и
+  failover WireGuard.
+- **Темы Keycloak и работа с несколькими realm.** В комплект входят обе темы
+  входа `kc2t` и `kc2t-v2`, включая fallback-страницы для branding-темы без
+  шаблонов kc2t. `/forgot` и `kc2tctl reset-password` принимают realm из
+  `KC2T_ALLOWED_REALMS`.
 
-## Deployment model and responsibilities
+## Модель развёртывания и ответственность
 
-kc2t is a service and a Keycloak provider, not a complete identity platform.
-There is **no official Docker image or Docker Compose deployment** in the
-public product. The supported deployment shape is the operating-system service
-on Linux with systemd — one node or two nodes for HA — described in
-[docs/INSTALL.md](docs/INSTALL.md) and [deploy/README.md](deploy/README.md).
+kc2t — сервис и провайдер Keycloak, а не полноценная платформа идентификации.
+В публичном продукте **нет официального Docker-образа и развёртывания через
+Docker Compose**. Поддерживаемая схема развёртывания — сервис ОС на Linux с
+systemd: один узел или два узла для HA; описание — в
+[docs/INSTALL.md](docs/INSTALL.md) и [deploy/README.md](deploy/README.md).
 
-The following remain the responsibility of the infrastructure administrators,
-as with other Keycloak modules and identity-provider components:
+За инфраструктурными администраторами, как и для других модулей Keycloak и
+компонентов identity provider, остаются:
 
-- Active Directory DS, its schema extension, LDAPS certificates, group
-  membership and delegated password reset rights for `svc-kc2t`;
-- PostgreSQL, its storage, backup, availability and TLS policy;
-- Keycloak installation, its database, cluster/Infinispan configuration,
-  realm and client settings;
-- the public hostname, DNS, TLS certificates, the chosen ingress (verified
-  paths: Angie reverse proxy or Cloudflare Tunnel), trusted proxy CIDRs and
-  host firewall;
-- the Telegram bot, its domain binding, token storage and BotFather settings;
-- operating-system users, secret-file permissions, systemd units and backups
-  of `secret.key` and `recovery-code.key`.
+- Active Directory DS, расширение схемы, сертификаты LDAPS, членство в группах
+  и делегированные права сброса пароля для `svc-kc2t`;
+- PostgreSQL, его хранилище, резервное копирование, доступность и политика TLS;
+- установка Keycloak, его база данных, конфигурация кластера/Infinispan,
+  настройки realm и клиентов;
+- публичный hostname, DNS, сертификаты TLS, выбранный ingress (Angie reverse
+  proxy или Cloudflare Tunnel), доверенные CIDR прокси и firewall хоста;
+- Telegram-бот, привязка его домена, хранение токена и настройки BotFather;
+- пользователи ОС, права на файлы секретов, systemd-юниты и резервные копии
+  `secret.key` и `recovery-code.key`.
 
-## Quick start
+## Быстрый старт
 
-1. Prepare AD DS: the `kc2tTelegramId` attribute, the group referenced by
-   `KC2T_AD_GROUP_DN`, the delegated account `svc-kc2t` and LDAPS.
-2. Prepare PostgreSQL 18 and Keycloak 26.8.1 (supported versions: 26.6.4,
+1. Подготовьте AD DS: атрибут `kc2tTelegramId`, группу из
+   `KC2T_AD_GROUP_DN`, делегированную учётную запись `svc-kc2t` и LDAPS.
+2. Подготовьте PostgreSQL 18 и Keycloak 26.8.1 (поддерживаемые версии: 26.6.4,
    26.7.5, 26.8.1, 26.8.2).
-3. Follow [docs/INSTALL.md](docs/INSTALL.md) and choose the single-node or
-   two-node systemd deployment in [deploy/README.md](deploy/README.md).
-4. Create the bot in BotFather, bind the Mini App domain, press Start once, and
-   run the verification checklist in
-   [docs/INSTALL.md](docs/INSTALL.md#verification-checklist).
+3. Следуйте [docs/INSTALL.md](docs/INSTALL.md) и выберите развёртывание systemd
+   на одном или двух узлах в [deploy/README.md](deploy/README.md).
+4. Создайте бота в BotFather, привяжите домен Mini App, один раз нажмите Start
+   и выполните [Проверку после установки](docs/INSTALL.md#проверка-после-установки).
 
-The provider JAR is independent of the installation domain. The login page
-reads the public forgot-password URL from the realm attribute
-`kc2t.forgot.url`, set to `https://<public-host>/forgot` in every realm that
-uses a kc2t theme; `KC2T_PUBLIC_URL` uses the same external hostname. Without
-the attribute the forgot link is hidden. The release bundle contains the
-universal JAR; changing the domain updates `KC2T_PUBLIC_URL` and the realm
-attribute without rebuilding the JAR or running `kc.sh build`.
+JAR провайдера не зависит от домена установки. Страница входа читает публичный
+URL восстановления пароля из атрибута realm `kc2t.forgot.url`, заданного как
+`https://<public-host>/forgot` в каждом realm, использующем тему kc2t;
+`KC2T_PUBLIC_URL` использует тот же внешний hostname. Без этого атрибута ссылка
+«Забыли пароль?» скрыта. В релизный комплект входит универсальный JAR; при
+смене домена обновляются `KC2T_PUBLIC_URL` и атрибут realm без пересборки JAR и
+без запуска `kc.sh build`.
 
-## Release assets
+## Релизные ассеты
 
-A release provides `kc2t-v0.1.0-bundle.tar.gz` (and the stable alias
-`kc2t-bundle.tar.gz`), `SHA256SUMS`, `SHA256SUMS.sig` and `release-key.asc`.
-Verify the signed checksums before unpacking:
+В релизе поставляются `kc2t-v0.1.0-bundle.tar.gz` (и стабильный alias
+`kc2t-bundle.tar.gz`), `SHA256SUMS`, `SHA256SUMS.sig` и `release-key.asc`.
+Проверьте подписанные контрольные суммы перед распаковкой:
 
 ```bash
 gpg --import release-key.asc
@@ -128,7 +129,7 @@ gpg --verify SHA256SUMS.sig SHA256SUMS
 sha256sum -c SHA256SUMS
 ```
 
-Then unpack the archive and verify the files inside:
+Затем распакуйте архив и проверьте файлы внутри:
 
 ```bash
 tar -xzf kc2t-v0.1.0-bundle.tar.gz
@@ -136,25 +137,25 @@ cd kc2t-v0.1.0
 sha256sum -c SHA256SUMS
 ```
 
-## Documentation
+## Документация
 
-| Document | Content |
+| Документ | Содержание |
 | --- | --- |
-| [INSTALL](docs/INSTALL.md) | AD DS, PostgreSQL, Keycloak, service, realm and listener contracts |
-| [REVERSE-PROXY](docs/REVERSE-PROXY.md) | Angie, Cloudflared, trusted proxies and SPI service URL |
-| [KEYCLOAK](docs/KEYCLOAK.md) | JAR, themes, browser flow, multi-realm operation, upgrades |
-| [OPERATIONS](docs/OPERATIONS.md) | HA, lease/epoch, drain, backup, key rotation and limitations |
-| [ADMIN](docs/ADMIN.md) | `kc2tctl`, password reset, audit, recovery codes, drain |
-| [SECURITY](docs/SECURITY.md) | trust boundaries, secrets, PII, revocation and rate limits |
-| [TELEGRAM](docs/TELEGRAM.md) | BotFather, Mini App, `initData`, limits |
-| [ARCHITECTURE](docs/ARCHITECTURE.md) | components, flows, data model and API surface |
-| [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) | known errors and fixes |
-| [UPGRADE](docs/UPGRADE.md) | schema versions, release order and rollback |
-| [PORTALAWG3-INTEGRATION](docs/PORTALAWG3-INTEGRATION.md) | optional integration with portalAWG3, OIDC claims, roles and acceptance checklist |
-| [SPI-API](provider/SPI-API.md) | provider-to-service HTTP contract |
-| [CHANGELOG](CHANGELOG.md) | release history |
+| [INSTALL](docs/INSTALL.md) | AD DS, PostgreSQL, Keycloak, сервис, realm и контракты listener |
+| [REVERSE-PROXY](docs/REVERSE-PROXY.md) | Angie, Cloudflared, доверенные прокси и service URL SPI |
+| [KEYCLOAK](docs/KEYCLOAK.md) | JAR, темы, browser flow, работа с несколькими realm, обновления |
+| [OPERATIONS](docs/OPERATIONS.md) | HA, lease/epoch, drain, резервное копирование, ротация ключей и ограничения |
+| [ADMIN](docs/ADMIN.md) | `kc2tctl`, сброс пароля, аудит, коды восстановления, drain |
+| [SECURITY](docs/SECURITY.md) | границы доверия, секреты, PII, отзыв и ограничения частоты |
+| [TELEGRAM](docs/TELEGRAM.md) | BotFather, Mini App, `initData`, ограничения |
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | компоненты, потоки, модель данных и поверхность API |
+| [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) | известные ошибки и исправления |
+| [UPGRADE](docs/UPGRADE.md) | версии схемы, порядок релиза и откат |
+| [PORTALAWG3-INTEGRATION](docs/PORTALAWG3-INTEGRATION.md) | опциональная интеграция с portalAWG3, OIDC claims и роли |
+| [SPI-API](provider/SPI-API.md) | HTTP-контракт провайдер–сервис |
+| [CHANGELOG](CHANGELOG.md) | история релизов |
 
-## License
+## Лицензия
 
-kc2t is licensed under the GNU Affero General Public License v3.0 or later.
-See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+kc2t распространяется под лицензией GNU Affero General Public License v3.0 или
+более поздней. См. [LICENSE](LICENSE) и [NOTICE](NOTICE).

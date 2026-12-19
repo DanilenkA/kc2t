@@ -1,14 +1,10 @@
-# SPI ↔ service API contract (as the provider expects it)
+# Контракт SPI ↔ API сервиса (в том виде, в каком его ожидает провайдер)
 
-The provider calls the kc2t Go service over HTTP. This file is the SPI side of
-the contract: the shapes below are what the JAR sends and what it accepts. The
-authoritative OpenAPI file is `api/openapi.yaml`, and the Go handlers must
-mirror this document; if a field changes here, the change goes through
-`api/openapi.yaml` first and both sides follow it.
+Русский | [English](SPI-API.en.md)
 
-The service URL comes from the execution config (`service_url`), so paths below
-are appended to it. The service token is read from `service_token_file` and
-sent on every request:
+Провайдер обращается к Go-сервису kc2t по HTTP. Этот файл описывает сторону SPI контракта: приведённые ниже структуры — то, что JAR отправляет и что принимает. Эталонный файл OpenAPI — `api/openapi.yaml`, и Go-обработчики должны повторять этот документ; если поле меняется здесь, изменение сначала вносится в `api/openapi.yaml`, после чего обе стороны следуют ему.
+
+URL сервиса берётся из конфигурации выполнения (`service_url`), поэтому пути ниже добавляются к нему. Токен сервиса читается из `service_token_file` и отправляется с каждым запросом:
 
 ```text
 Authorization: Bearer <service token>
@@ -16,7 +12,7 @@ Authorization: Bearer <service token>
 
 ## POST /api/v1/challenges
 
-Creates a login challenge. Request body:
+Создаёт challenge входа. Тело запроса:
 
 ```json
 {
@@ -32,12 +28,9 @@ Creates a login challenge. Request body:
 }
 ```
 
-`username` is the Keycloak username (sAMAccountName without the domain part),
-`keycloak_user_id` is the Keycloak user UUID (shortened in the examples above),
-`locale` is the locale resolved for the user or `message_locale` from the
-config.
+`username` — имя пользователя Keycloak (sAMAccountName без доменной части), `keycloak_user_id` — UUID пользователя Keycloak (в примерах выше сокращён), `locale` — локаль, определённая для пользователя, или `message_locale` из конфигурации.
 
-`200` with one of:
+`200` с одним из следующих ответов:
 
 ```json
 {"status": "pending", "challenge_id": "<uuid>", "challenge_token": "<opaque>", "expires_at": "2026-12-11T19:30:00Z"}
@@ -49,34 +42,27 @@ config.
 {"status": "delivery_failed"}
 ```
 
-`pending` without `challenge_id` or `challenge_token` is an error. Any other
-HTTP status, malformed JSON or an unknown status is an error: the login fails
-closed with an error page.
+`pending` без `challenge_id` или `challenge_token` считается ошибкой. Любой другой HTTP-статус, некорректный JSON или неизвестный статус — ошибка: вход завершается отказом (fail closed) со страницей ошибки.
 
 ## GET /api/v1/challenges/{id}
 
-Asks for the current state. Besides the bearer token, the request carries the
-per-challenge token:
+Запрашивает текущее состояние. Помимо bearer-токена запрос содержит токен конкретного challenge:
 
 ```text
 X-Kc2t-Challenge-Token: <challenge_token>
 ```
 
-`200` with `{"status": "pending" | "approved" | "denied" | "expired" | "consumed"}`.
-Unknown values and non-200 answers are errors.
+`200` с `{"status": "pending" | "approved" | "denied" | "expired" | "consumed"}`. Неизвестные значения и ответы с кодом, отличным от 200, считаются ошибками.
 
 ## POST /api/v1/challenges/{id}/consume
 
-Takes an approved challenge exactly once, with the same
-`X-Kc2t-Challenge-Token` header and no request body.
+Принимает одобренный challenge ровно один раз, с тем же заголовком `X-Kc2t-Challenge-Token` и без тела запроса.
 
-`200` with `{"status": "consumed"}` (an empty body is also accepted). A second
-consume must answer a conflict (`409`) — the provider treats anything but `200`
-as an error and does not log the user in.
+`200` с `{"status": "consumed"}` (пустое тело также принимается). Повторный consume должен вернуть конфликт (`409`): провайдер считает ошибкой любой ответ, кроме `200`, и не выполняет вход пользователя.
 
 ## POST /api/v1/recovery/verify
 
-Checks a recovery code. Request body:
+Проверяет код восстановления. Тело запроса:
 
 ```json
 {
@@ -92,7 +78,7 @@ Checks a recovery code. Request body:
 }
 ```
 
-`200` with one of:
+`200` с одним из следующих ответов:
 
 ```json
 {"status": "ok"}
@@ -102,24 +88,14 @@ Checks a recovery code. Request body:
 {"status": "no_codes"}
 ```
 
-`ok` ends the Keycloak flow without a Telegram round. `invalid` and `used` keep
-the code form on screen; `locked` shows the lock time and keeps the form;
-`no_codes` ends the login with an administrator hint. A non-200 answer is an
-error, and the login fails closed.
+`ok` завершает сценарий Keycloak без обращения к Telegram. `invalid` и `used` оставляют форму ввода кода на экране; `locked` показывает время блокировки и оставляет форму; `no_codes` завершает вход с подсказкой администратора. Ответ с кодом, отличным от 200, считается ошибкой, и вход завершается отказом (fail closed).
 
-## Failure behaviour
+## Поведение при ошибках
 
-- Connect timeout 2 s, request timeout 3 s by default (both configurable).
-- Timeout, connection failure, non-2xx, malformed JSON, unknown status: the
-  provider logs a short line naming the method and path and renders
-  `login-kc2t-error.ftl`. The service token and the challenge token never appear
-  in a message or on a page.
-- The provider never calls `context.success()` without a successful `consume`
-  or recovery `ok`.
+- Таймаут подключения 2 с, таймаут запроса 3 с по умолчанию (оба настраиваются).
+- Таймаут, ошибка соединения, ответ не из диапазона 2xx, некорректный JSON, неизвестный статус: провайдер записывает в журнал короткую строку с методом и путём и отображает `login-kc2t-error.ftl`. Токен сервиса и токен challenge никогда не попадают ни в сообщение журнала, ни на страницу.
+- Провайдер никогда не вызывает `context.success()` без успешного `consume` или ответа `ok` при проверке кода восстановления.
 
-## Keycloak notes
+## Примечания по Keycloak
 
-- The action URL Keycloak renders carries a session code that rotates with every
-  response. The polling page must post to the action of the form in the latest
-  answer; replaying an older URL makes Keycloak answer a redirect instead of
-  running the authenticator. `kc2t-poll.js` does this.
+- Action URL, который формирует Keycloak, содержит код сессии, меняющийся с каждым ответом. Страница опроса должна отправлять POST на action формы из последнего ответа; повторное использование старого URL заставляет Keycloak вернуть редирект вместо запуска аутентификатора. `kc2t-poll.js` делает это.

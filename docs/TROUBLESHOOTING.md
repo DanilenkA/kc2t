@@ -1,74 +1,68 @@
-# TROUBLESHOOTING
+# Устранение неполадок
 
-Start with the logs of the service and Keycloak on the node that failed:
+Русский | [English](TROUBLESHOOTING.en.md)
+
+Начните с логов сервиса и Keycloak на узле, где произошёл сбой:
 
 ```bash
 journalctl -u kc2t -n 100 --no-pager
 journalctl -u keycloak -n 100 --no-pager
 ```
 
-The service never logs tokens, passwords or DSNs. If a log line contains one of
-them, rotate the value.
+Сервис никогда не пишет в лог токены, пароли и DSN. Если строка лога содержит что-то из этого, ротируйте значение.
 
-## Configuration and startup
+## Конфигурация и запуск
 
-| Symptom | Cause | Fix |
+| Симптом | Причина | Исправление |
 | --- | --- | --- |
-| startup fails naming `KC2T_PUBLIC_URL` | the required canonical origin is missing or is not an absolute HTTPS URL without query or fragment | set `KC2T_PUBLIC_URL=https://<public-host>`; a trailing slash is normalized, a missing value never falls back to a built-in domain |
-| startup rejects `KC2T_TRUSTED_PROXIES` | the entry is a bare IP, hostname or malformed CIDR | use a prefix such as `192.0.2.10/32`; the error names `KC2T_TRUSTED_PROXIES` |
-| startup rejects an HTTP Keycloak URL | `KC2T_KEYCLOAK_URL=http://...` without `KC2T_KEYCLOAK_ALLOW_HTTP=true` | use `https://` for an external Keycloak; set the explicit allow flag only on an isolated local trust boundary |
-| startup fails on `KC2T_AD_GROUP_DN` or AD fields | AD section is half-configured or the password source is wrong | set every required `KC2T_AD_*` value and one password source |
-| `database migrations required` at start | the schema is older than the binary | apply the migrations once, see [docs/UPGRADE.md](UPGRADE.md) |
-| `database schema is behind the binary` | the service started before the one-shot migration | run the migration on one node, then restart |
+| запуск завершается ошибкой с упоминанием `KC2T_PUBLIC_URL` | отсутствует обязательный канонический origin или он не является абсолютным HTTPS URL без query и fragment | задайте `KC2T_PUBLIC_URL=https://<public-host>`; завершающий слеш нормализуется, отсутствующее значение никогда не подменяется встроенным доменом |
+| запуск отклоняет `KC2T_TRUSTED_PROXIES` | элемент — IP без маски, имя хоста или некорректный CIDR | используйте префикс, например `192.0.2.10/32`; в тексте ошибки указано `KC2T_TRUSTED_PROXIES` |
+| запуск отклоняет HTTP-URL Keycloak | `KC2T_KEYCLOAK_URL=http://...` без `KC2T_KEYCLOAK_ALLOW_HTTP=true` | используйте `https://` для внешнего Keycloak; явный флаг разрешения задавайте только на изолированной локальной границе доверия |
+| запуск завершается ошибкой на `KC2T_AD_GROUP_DN` или полях AD | раздел AD настроен наполовину или неверно указан источник пароля | задайте все обязательные значения `KC2T_AD_*` и один источник пароля |
+| `database migrations required` при запуске | схема старше бинарника | примените миграции один раз, см. [docs/UPGRADE.md](UPGRADE.md) |
+| `database schema is behind the binary` | сервис запустился до одноразовой миграции | выполните миграцию на одном узле, затем перезапустите сервис |
 
-## LDAPS and AD
+## LDAPS и AD
 
-| Symptom | Cause | Fix |
+| Симптом | Причина | Исправление |
 | --- | --- | --- |
-| `ad: URL scheme "ldap" is not supported, want ldaps` | plain LDAP in the environment | use `ldaps://<dc-host>:636`; AD refuses password writes otherwise |
-| `x509: certificate signed by unknown authority` | the DC certificate is not in the system roots | put the CA chain in `/etc/kc2t/ad-ca.pem` and set `KC2T_AD_CA_FILE` |
-| `connect: connection refused` on 636 | LDAPS is not enabled on the DC or a firewall blocks 636 | check `Test-NetConnection <dc-host> -Port 636` on the DC side |
-| bind fails with `49` | wrong `svc-kc2t` password or DN | check `/etc/kc2t/ad-bind-password` and `KC2T_AD_BIND_DN` |
-| reset fails with `50` | `svc-kc2t` has no delegated right | check the delegation on the user OU for reset and change password |
-| reset fails with `19` | password policy rejected the generated value | check the domain length and complexity policy |
+| `ad: URL scheme "ldap" is not supported, want ldaps` | в окружении указан обычный LDAP | используйте `ldaps://<dc-host>:636`; иначе AD отклоняет запись паролей |
+| `x509: certificate signed by unknown authority` | сертификат DC отсутствует в системных корнях | поместите цепочку CA в `/etc/kc2t/ad-ca.pem` и задайте `KC2T_AD_CA_FILE` |
+| `connect: connection refused` на порту 636 | на DC не включён LDAPS или фаервол блокирует 636 | проверьте `Test-NetConnection <dc-host> -Port 636` со стороны DC |
+| bind завершается ошибкой `49` | неверный пароль или DN для `svc-kc2t` | проверьте `/etc/kc2t/ad-bind-password` и `KC2T_AD_BIND_DN` |
+| сброс завершается ошибкой `50` | у `svc-kc2t` нет делегированного права | проверьте делегирование на OU пользователей для сброса и смены пароля |
+| сброс завершается ошибкой `19` | политика паролей отклонила сгенерированное значение | проверьте доменную политику длины и сложности |
 
 ### unicodePwd
 
-- The attribute is written with `replace` and a UTF-16LE value in quotes. The
-  service does this; do not test it with an LDIF that uses plain UTF-8.
-- Password modify extended operation (RFC 3062) is not supported by the DC. The
-  service uses `replace unicodePwd`.
-- Writing `pwdLastSet` fails with code 50. The service does not write it and
-  reports `forced_change: false`.
-- `minPwdAge` blocks a change, not a reset. When the domain sets it, a user who
-  changed a password recently cannot change it again until the age passes. A
-  reset through `/forgot` still works.
+- Атрибут записывается через `replace` со значением UTF-16LE в кавычках. Сервис делает именно так; не проверяйте его через LDIF с обычным UTF-8.
+- Расширенная операция изменения пароля (RFC 3062) не поддерживается DC. Сервис использует `replace unicodePwd`.
+- Запись `pwdLastSet` завершается кодом 50. Сервис не записывает его и возвращает `forced_change: false`.
+- `minPwdAge` блокирует смену пароля, а не сброс. Если домен его задаёт, пользователь, недавно сменивший пароль, не сможет сменить его снова, пока не истечёт минимальный возраст. Сброс через `/forgot` при этом работает.
 
-## Keycloak and the provider
+## Keycloak и провайдер
 
-| Symptom | Cause | Fix |
+| Симптом | Причина | Исправление |
 | --- | --- | --- |
-| `The confirmation service is unavailable` | the provider cannot call the API, or the token file is unreadable | see `provider-service-token` below and check `service_url` |
-| `Kc2tException: service token file is unreadable` in `keycloak.log` | `/etc/kc2t` is 0750 `root:kc2t` and Keycloak cannot enter it | keep the provider token in `/etc/keycloak/kc2t-provider-token` 0640 `keycloak:keycloak` |
-| login page answers 500 with `TemplateNotFoundException: theme-resources.ftl` | Keycloak 26.6.x has no such base file | the theme ships its own copy; rebuild the JAR and run `kc.sh build` |
-| the wait or recovery page is a plain fallback page | the realm theme is a branding theme without the kc2t templates | run `scripts/theme-merge.sh --replace-login`, then `kc.sh build`; see [docs/KEYCLOAK.md](KEYCLOAK.md#an-existing-branding-theme) |
-| `already_logged_in` in the Keycloak log | a Keycloak SSO cookie survived the flow | the cabinet sends `prompt=login` and restarts the login once; on a second refusal the user sees the restart page |
-| `temporarily_unavailable` after a long idle | the auth session expired while the SSO cookie stayed | the cabinet logs out through the provider and starts a new login |
-| login loops back to the password form | the user is not in the configured group | check the group membership against `KC2T_AD_GROUP_DN`; the page says `access_denied` |
-| Multi-realm reset does not log out sessions of another realm | that realm has no `kc2t-admin` service account or lacks `view-users`/`query-users`/`manage-users` | create `kc2t-admin` in every realm listed in `KC2T_ALLOWED_REALMS` with those roles and the configured secret |
-| `not_configured` page | the execution has no `kc2t-spi` configuration | set the execution config in the Keycloak console or re-import the realm template |
-| wrong `service_url` in a two-node realm | one execution config is shared by both Keycloak nodes | use `service_url=http://127.0.0.1:8090` on both nodes with `KC2T_HTTP_ADDR=0.0.0.0:8090` and firewall to loopback and Angie, or another documented layout in [docs/REVERSE-PROXY.md](REVERSE-PROXY.md#spi-service_url-and-two-keycloak-nodes) |
-| the forgot link is missing on the login page | the realm attribute `kc2t.forgot.url` is missing or blank | set `kc2t.forgot.url` to `https://<public-host>/forgot` in that realm (Keycloak Console or Admin API, see [docs/KEYCLOAK.md](KEYCLOAK.md#the-artifact)); no JAR rebuild or restart is needed |
-| the forgot link opens the wrong host | `kc2t.forgot.url` points at another domain or differs from `KC2T_PUBLIC_URL` | set `kc2t.forgot.url` and `KC2T_PUBLIC_URL` to the same external hostname (`https://<public-host>/forgot` and `https://<public-host>`); edit the realm attribute, no rebuild needed |
+| `The confirmation service is unavailable` | провайдер не может вызвать API или файл токена нечитаем | см. `provider-service-token` ниже и проверьте `service_url` |
+| `Kc2tException: service token file is unreadable` в `keycloak.log` | `/etc/kc2t` имеет права 0750 `root:kc2t`, и Keycloak не может войти в каталог | держите токен провайдера в `/etc/keycloak/kc2t-provider-token` 0640 `keycloak:keycloak` |
+| страница входа отвечает 500 с `TemplateNotFoundException: theme-resources.ftl` | в Keycloak 26.6.x нет такого базового файла | тема содержит свою копию; пересоберите JAR и выполните `kc.sh build` |
+| страница ожидания или восстановления — простая fallback-страница | тема realm — брендинговая тема без шаблонов kc2t | выполните `scripts/theme-merge.sh --replace-login`, затем `kc.sh build`; см. [docs/KEYCLOAK.md](KEYCLOAK.md#существующая-брендированная-тема) |
+| `already_logged_in` в логе Keycloak | SSO-cookie Keycloak пережил сценарий | кабинет отправляет `prompt=login` и один раз перезапускает вход; при повторном отказе пользователь видит страницу перезапуска |
+| `temporarily_unavailable` после долгого простоя | сессия аутентификации истекла, а SSO-cookie остался | кабинет выполняет выход через провайдера и запускает новый вход |
+| вход возвращает на форму пароля | пользователь не входит в настроенную группу | проверьте членство в группе по `KC2T_AD_GROUP_DN`; страница сообщает `access_denied` |
+| сброс в нескольких realm не завершает сессии другого realm | в том realm нет сервисной учётной записи `kc2t-admin` или ей не хватает ролей `view-users`/`query-users`/`manage-users` | создайте `kc2t-admin` в каждом realm из `KC2T_ALLOWED_REALMS` с этими ролями и настроенным секретом |
+| страница `not_configured` | у execution нет конфигурации `kc2t-spi` | задайте конфигурацию execution в консоли Keycloak или заново импортируйте шаблон realm |
+| неверный `service_url` в realm из двух узлов | одна конфигурация execution общая для обоих узлов Keycloak | используйте `service_url=http://127.0.0.1:8090` на обоих узлах с `KC2T_HTTP_ADDR=0.0.0.0:8090` и фаерволом, разрешающим только loopback и Angie, либо другую документированную схему в [docs/REVERSE-PROXY.md](REVERSE-PROXY.md#spi-service_url-и-два-узла-keycloak) |
+| на странице входа отсутствует ссылка «Забыли пароль» | атрибут realm `kc2t.forgot.url` отсутствует или пуст | задайте `kc2t.forgot.url` равным `https://<public-host>/forgot` в этом realm (консоль Keycloak или Admin API, см. [docs/KEYCLOAK.md](KEYCLOAK.md#артефакт)); пересборка JAR и перезапуск не нужны |
+| ссылка «Забыли пароль» открывает не тот хост | `kc2t.forgot.url` указывает на другой домен или расходится с `KC2T_PUBLIC_URL` | задайте для `kc2t.forgot.url` и `KC2T_PUBLIC_URL` одно и то же внешнее имя хоста (`https://<public-host>/forgot` и `https://<public-host>`); измените атрибут realm, пересборка не нужна |
 
 ### provider-service-token
 
-The service token is one value in two files. The provider sends it as
-`Authorization: Bearer`; the service compares it. When they differ, the API
-answers 401 and the provider shows the unavailable page.
+Токен сервиса — одно значение в двух файлах. Провайдер отправляет его как `Authorization: Bearer`; сервис сравнивает его. При расхождении API отвечает 401, а провайдер показывает страницу недоступности.
 
 ```bash
-# both files must hold the same line
+# в обоих файлах должна быть одна и та же строка
 tr -d '\n' </etc/kc2t/service-token | sha256sum
 tr -d '\n' </etc/keycloak/kc2t-provider-token | sha256sum
 sudo -u keycloak test -r /etc/keycloak/kc2t-provider-token && echo readable
@@ -76,70 +70,58 @@ sudo -u keycloak test -r /etc/keycloak/kc2t-provider-token && echo readable
 
 ## Telegram
 
-| Symptom | Cause | Fix |
+| Симптом | Причина | Исправление |
 | --- | --- | --- |
-| `403 Forbidden: bot was blocked by the user` | the user blocked the bot | the user unblocks it and presses Start |
-| `400 Bad Request: chat not found` | Start was never pressed | the user opens the bot and presses Start |
-| `Conflict: terminated by other getUpdates request` | two processes poll with the same token | stop the extra copy; only the lease owner polls |
-| menu button missing | BotFather has no domain for the bot | `/setdomain` in BotFather, restart the service |
-| Mini App shows `webapp_not_linked` | no AD account carries the Telegram ID | an AD administrator writes `kc2tTelegramId` |
-| Mini App shows `webapp_not_activated` | no Start, or the bot is blocked | press Start or unblock the bot |
-| `initData` rejected | clock skew over 60 seconds, or the page is older than 5 minutes | check the client clock and reopen the Mini App |
+| `403 Forbidden: bot was blocked by the user` | пользователь заблокировал бота | пользователь разблокирует его и нажимает Start |
+| `400 Bad Request: chat not found` | Start ни разу не нажимали | пользователь открывает бота и нажимает Start |
+| `Conflict: terminated by other getUpdates request` | два процесса опрашивают с одним токеном | остановите лишнюю копию; опрашивает только владелец lease |
+| отсутствует кнопка меню | в BotFather не задан домен для бота | выполните `/setdomain` в BotFather, перезапустите сервис |
+| Mini App показывает `webapp_not_linked` | ни у одной учётной записи AD нет Telegram ID | администратор AD записывает `kc2tTelegramId` |
+| Mini App показывает `webapp_not_activated` | Start не нажат или бот заблокирован | нажмите Start или разблокируйте бота |
+| `initData` отклонён | расхождение часов больше 60 секунд или страница старше 5 минут | проверьте часы клиента и заново откройте Mini App |
 
-## Rate limit, no-store and leases
+## Rate limit, no-store и lease
 
-`429` with `Retry-After` is the normal answer to a repeated challenge. The user
-waits the shown number of seconds; an administrator does not need to act. A
-`429` for every attempt means a client loops on the challenge: look for a second
-browser tab or a script.
+`429` с `Retry-After` — обычный ответ на повторный challenge. Пользователь ждёт указанное число секунд; администратору вмешиваться не нужно. `429` на каждую попытку означает, что клиент зациклился на challenge: поищите вторую вкладку браузера или скрипт.
 
-A resend for the same kind waits 60 seconds. The user may still request 3
-challenges in 5 minutes across login, reset and codes.
+Повторная отправка того же типа ждёт 60 секунд. Пользователь при этом может запросить 3 challenge за 5 минут суммарно по входу, сбросу и кодам.
 
-If a reset or fallback page is cached, an intermediary overrides the application
-policy: preserve `Cache-Control: no-store` and disable proxy caching for
-forgot/reset as in [deploy/angie/kc2t.conf.example](../deploy/angie/kc2t.conf.example).
+Если страница сброса или fallback кэшируется, промежуточный узел переопределяет политику приложения: сохраните `Cache-Control: no-store` и отключите кэширование прокси для forgot/reset, как в [deploy/angie/kc2t.conf.example](../deploy/angie/kc2t.conf.example).
 
-Both nodes report `kc2t_lease_owner 0`:
+Оба узла сообщают `kc2t_lease_owner 0`:
 
 ```bash
 /opt/kc2t/kc2tctl lease telegram-poller
 journalctl -u kc2t | grep -i lease
 ```
 
-The row expires by itself. A graceful stop releases the lease at once; a crash
-costs up to 30 seconds.
+Строка истекает сама. Штатная остановка освобождает lease сразу; аварийное завершение стоит до 30 секунд.
 
-## Reverse proxy and Cloudflare Tunnel
+## Обратный прокси и Cloudflare Tunnel
 
-| Symptom | Cause | Fix |
+| Симптом | Причина | Исправление |
 | --- | --- | --- |
-| every client gets `429` together | forwarding headers are ignored and all requests share the proxy IP | add the actual proxy source CIDR to `KC2T_TRUSTED_PROXIES`; do not enable global header trust |
-| audit shows `127.0.0.1` or the Angie address | the connector source is missing from the CIDR list | include the exact Angie/cloudflared source, including the node's own address when it connects through `KC2T_HTTP_ADDR` |
-| a direct client can spoof `CF-Connecting-IP` | legacy `KC2T_TRUST_PROXY=true` without a CIDR list | set explicit trusted CIDRs and leave the legacy flag false |
-| `502 Bad Gateway` from Cloudflare | the tunnel is up but the origin port is closed or the address is wrong | check that cloudflared targets the exact `KC2T_HTTP_ADDR`; `curl -fsS http://<origin>/tma` on the node |
-| `504` on a slow path | upstream timeout or a stopped node | check `/readyz` on both nodes and the proxy upstream list |
-| `502` after moving to a node-address bind | cloudflared still targets `127.0.0.1` or the old port | make the origin exactly match `KC2T_HTTP_ADDR` and check the firewall |
-| `/healthz`, `/readyz`, `/metrics` or `/admin/*` is public | the proxy forwards every path | add the 404 rules from [deploy/angie/kc2t.conf.example](../deploy/angie/kc2t.conf.example) and [deploy/cloudflared/config.yml.example](../deploy/cloudflared/config.yml.example) |
-| `1033` | the tunnel process is down | `systemctl status cloudflared`, restart it |
-| the login page loads but assets are stale | the edge cached `/assets` | assets carry `?v=<commit>`; a new deploy changes the URL |
-| a reset page is cached | an intermediary overrides the application policy | preserve `Cache-Control: no-store` and disable proxy caching for forgot/reset |
+| все клиенты одновременно получают `429` | заголовки форвардинга игнорируются, и все запросы делят IP прокси | добавьте фактический исходный CIDR прокси в `KC2T_TRUSTED_PROXIES`; не включайте глобальное доверие заголовкам |
+| в аудите виден `127.0.0.1` или адрес Angie | источник коннектора отсутствует в списке CIDR | включите точный источник Angie/cloudflared, в том числе собственный адрес узла, когда он подключается через `KC2T_HTTP_ADDR` |
+| прямой клиент может подделать `CF-Connecting-IP` | устаревший `KC2T_TRUST_PROXY=true` без списка CIDR | задайте явные доверенные CIDR и оставьте устаревший флаг в значении false |
+| `502 Bad Gateway` от Cloudflare | туннель работает, но порт origin закрыт или адрес неверен | проверьте, что cloudflared нацелен точно на `KC2T_HTTP_ADDR`; `curl -fsS http://<origin>/tma` на узле |
+| `504` на медленном пути | таймаут upstream или остановленный узел | проверьте `/readyz` на обоих узлах и список upstream в прокси |
+| `502` после перехода на bind по адресу узла | cloudflared всё ещё нацелен на `127.0.0.1` или старый порт | приведите origin в точное соответствие с `KC2T_HTTP_ADDR` и проверьте фаервол |
+| `/healthz`, `/readyz`, `/metrics` или `/admin/*` доступны публично | прокси пропускает все пути | добавьте правила 404 из [deploy/angie/kc2t.conf.example](../deploy/angie/kc2t.conf.example) и [deploy/cloudflared/config.yml.example](../deploy/cloudflared/config.yml.example) |
+| `1033` | процесс туннеля не работает | `systemctl status cloudflared`, перезапустите его |
+| страница входа загружается, но ассеты устаревшие | edge закэшировал `/assets` | ассеты несут `?v=<commit>`; новый деплой меняет URL |
+| страница сброса кэшируется | промежуточный узел переопределяет политику приложения | сохраните `Cache-Control: no-store` и отключите кэширование прокси для forgot/reset |
 
-XFF is accepted only after `CF-Connecting-IP` and `X-Real-IP` fail, and only from
-a trusted peer. If XFF contains a spoofed first address, check that Angie assigns
-`X-Forwarded-For $remote_addr` instead of `$proxy_add_x_forwarded_for`.
+XFF принимается только после того, как `CF-Connecting-IP` и `X-Real-IP` не сработали, и только от доверенного пира. Если XFF содержит подделанный первый адрес, проверьте, что Angie назначает `X-Forwarded-For $remote_addr`, а не `$proxy_add_x_forwarded_for`.
 
-## Database
+## База данных
 
-| Symptom | Cause | Fix |
+| Симптом | Причина | Исправление |
 | --- | --- | --- |
-| `/readyz` returns 503 | PostgreSQL is unreachable | check PostgreSQL and `/etc/kc2t/db.dsn` |
-| `too many connections` | Keycloak and the service share `max_connections=200` | set `db-pool-max-size` 20 to 25 per Keycloak node; the service uses 10 |
-| `database migrations required` at start | the schema is older than the binary | apply the migrations once, see [docs/UPGRADE.md](UPGRADE.md) |
+| `/readyz` возвращает 503 | PostgreSQL недоступен | проверьте PostgreSQL и `/etc/kc2t/db.dsn` |
+| `too many connections` | Keycloak и сервис делят `max_connections=200` | задайте `db-pool-max-size` от 20 до 25 на узел Keycloak; сервис использует 10 |
+| `database migrations required` при запуске | схема старше бинарника | примените миграции один раз, см. [docs/UPGRADE.md](UPGRADE.md) |
 
-## Static assets
+## Статические ассеты
 
-`/assets/*` is served with `Cache-Control: public, max-age=3600`, and an edge
-proxy may keep its own copy. Templates reference the files through a versioned
-URL (`?v=<commit>`), so a new build is fetched without a cache purge. If a page
-still shows old JavaScript, the page itself is cached: reload it.
+`/assets/*` отдаётся с `Cache-Control: public, max-age=3600`, и edge-прокси может держать свою копию. Шаблоны ссылаются на файлы через версионированный URL (`?v=<commit>`), поэтому новая сборка загружается без очистки кэша. Если страница всё ещё показывает старый JavaScript, кэшируется сама страница: перезагрузите её.

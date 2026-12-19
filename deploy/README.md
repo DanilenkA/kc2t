@@ -1,54 +1,41 @@
-# deploy
+# Развёртывание (deploy)
 
-Two systemd installation forms share the same binary, the same provider JAR
-and the same environment variables:
+Русский | [English](README.en.md)
 
-- **systemd, single node** — one host with Keycloak, kc2t, PostgreSQL and a
-  reverse proxy or Cloudflare Tunnel.
-- **systemd, two nodes** — two hosts with Keycloak and kc2t each, an external
-  PostgreSQL and one public hostname in front of both nodes.
+Две формы установки через systemd используют один и тот же бинарник, один и тот же JAR-файл провайдера и одни и те же переменные окружения:
 
-There is no official Docker image or Docker Compose deployment. The verified
-ingress paths are an Angie reverse proxy and a Cloudflare Tunnel (`cloudflared`);
-both use one public hostname and the realm-wide `browserFlow=kc2t browser`. AD DS,
-PostgreSQL, Keycloak, TLS termination, ingress, DNS and firewall rules are
-operated by the infrastructure administrators.
+- **systemd, один узел** — один хост с Keycloak, kc2t, PostgreSQL и обратным прокси или Cloudflare Tunnel.
+- **systemd, два узла** — два хоста, на каждом из которых работают Keycloak и kc2t, внешний PostgreSQL и один публичный hostname перед обоими узлами.
 
-`env.example` lists every environment variable the service reads, with the
-defaults and the file-based alternative for each secret. The full installation
-walkthrough is in [docs/INSTALL.md](../docs/INSTALL.md); proxy and listener
-details are in [docs/REVERSE-PROXY.md](../docs/REVERSE-PROXY.md).
+Официального Docker-образа и развёртывания через Docker Compose нет. Поддерживаются два варианта ingress: обратный прокси Angie и Cloudflare Tunnel (`cloudflared`). Оба используют один публичный hostname и настройку уровня realm `browserFlow=kc2t browser`. AD DS, PostgreSQL, Keycloak, терминацию TLS, ingress, DNS и правила firewall эксплуатируют администраторы инфраструктуры.
 
-## Prerequisites
+`env.example` перечисляет все переменные окружения, которые читает сервис, со значениями по умолчанию и файловой альтернативой для каждого секрета. Полное руководство по установке находится в [docs/INSTALL.md](../docs/INSTALL.md), параметры прокси и слушателей — в [docs/REVERSE-PROXY.md](../docs/REVERSE-PROXY.md).
 
-| Component | Version | Notes |
+## Предварительные требования
+
+| Компонент | Версия | Примечания |
 | --- | --- | --- |
-| Active Directory | Windows Server 2025, LDAPS on 636 | attribute `kc2tTelegramId`, an AD group, delegated `svc-kc2t` |
-| Keycloak | 26.6.4 – 26.8.2 | see the compatibility table in [docs/INSTALL.md](../docs/INSTALL.md#compatibility-matrix) |
-| PostgreSQL | 18 | database `kc2t` (and a separate database for Keycloak) |
-| Go | 1.27 | only to build from source |
-| Java | 21 | only to build the provider |
-| Telegram bot | BotFather | token, domain bound to the Mini App, menu button |
-| Reverse proxy | Angie or Cloudflare Tunnel | one public hostname for kc2t |
+| Active Directory | Windows Server 2025, LDAPS на порту 636 | атрибут `kc2tTelegramId`, группа AD, делегированная учётная запись `svc-kc2t` |
+| Keycloak | 26.6.4 – 26.8.2 | см. таблицу совместимости в [docs/INSTALL.md](../docs/INSTALL.md#поддерживаемые-версии-keycloak) |
+| PostgreSQL | 18 | база данных `kc2t` (и отдельная база для Keycloak) |
+| Telegram-бот | BotFather | токен, домен, привязанный к Mini App, кнопка меню |
+| Обратный прокси | Angie или Cloudflare Tunnel | один публичный hostname для kc2t |
 
-The provider JAR is independent of the installation domain: install the same
-`keycloak/kc2t-provider.jar` in any Keycloak and configure the public forgot
-URL per realm with the realm attribute `kc2t.forgot.url`. Set it to
-`https://<public-host>/forgot`, the same external hostname as `KC2T_PUBLIC_URL`.
-A manually created realm sets it in the Realm settings → Attributes tab or
-through the Admin API (see
-[docs/KEYCLOAK.md](../docs/KEYCLOAK.md#the-artifact)). Without the attribute
-the login page hides the forgot link.
+JAR-файл провайдера не зависит от домена установки: установите один и тот же `keycloak/kc2t-provider.jar` в любой Keycloak и задайте публичный URL восстановления пароля для каждого realm через атрибут realm `kc2t.forgot.url`. Укажите `https://<public-host>/forgot`, тот же внешний hostname, что и в `KC2T_PUBLIC_URL`. Для realm, созданного вручную, атрибут задаётся на вкладке Realm settings → Attributes или через Admin API (см. [docs/KEYCLOAK.md](../docs/KEYCLOAK.md#артефакт)). Без атрибута страница входа скрывает ссылку восстановления пароля.
+
+## Релизный бандл
+
+Релизный бандл уже содержит всё необходимое для установки: бинарники `kc2t` и `kc2tctl`, JAR-файл провайдера `keycloak/kc2t-provider.jar`, файлы развёртывания в каталоге `deploy/` и контрольные суммы `SHA256SUMS`. Распакуйте архив и проверьте контрольные суммы:
 
 ```bash
-make dist
-make bundle-verify
+tar -xzf kc2t-<version>-bundle.tar.gz
+cd kc2t-<version>
+sha256sum -c SHA256SUMS
 ```
 
-## Form A: systemd, single node
+## Вариант A: systemd, один узел
 
-1. Build or unpack the release bundle. Create the `kc2t` system user and
-   install the binaries and the unit:
+1. Распакуйте релизный бандл. Создайте системного пользователя `kc2t` и установите бинарники и unit-файл:
 
    ```bash
    useradd --system --home-dir /var/lib/kc2t --shell /usr/sbin/nologin kc2t
@@ -59,7 +46,7 @@ make bundle-verify
    install -m 0644 deploy/kc2t.service /etc/systemd/system/kc2t.service
    ```
 
-2. Copy the provider JAR into Keycloak and rebuild the distribution:
+2. Скопируйте JAR-файл провайдера в Keycloak и пересоберите дистрибутив:
 
    ```bash
    install -o keycloak -g keycloak -m 0644 \
@@ -68,16 +55,9 @@ make bundle-verify
    systemctl restart keycloak
    ```
 
-3. Install the environment file and the secret files. Start from
-   `deploy/env.example` copied to `/etc/kc2t/kc2t.env` with mode 0600
-   `root:kc2t`. Secrets are files with mode 0600 `kc2t:kc2t`; the provider
-   token is `/etc/keycloak/kc2t-provider-token` with mode 0640
-   `keycloak:keycloak` and carries the same value as
-   `/etc/kc2t/service-token`. The full list and modes are below.
+3. Установите файл окружения и файлы секретов. За основу возьмите `deploy/env.example`, скопированный в `/etc/kc2t/kc2t.env` с правами 0600 и владельцем `root:kc2t`. Секреты хранятся в файлах с правами 0600 и владельцем `kc2t:kc2t`; токен провайдера находится в `/etc/keycloak/kc2t-provider-token` с правами 0640 и владельцем `keycloak:keycloak` и совпадает по значению с `/etc/kc2t/service-token`. Полный список и права приведены ниже.
 
-4. Apply the schema and start the service. On a fresh database set
-   `KC2T_DB_MIGRATE_ON_START=true` for the first start, wait for `/readyz`,
-   then set it back to `false`:
+4. Примените схему и запустите сервис. На новой базе данных установите `KC2T_DB_MIGRATE_ON_START=true` на первый запуск, дождитесь готовности `/readyz`, затем верните значение `false`:
 
    ```bash
    systemctl daemon-reload
@@ -86,80 +66,43 @@ make bundle-verify
    curl -fsS http://127.0.0.1:8081/readyz
    ```
 
-5. Create the realm, the flow, the clients and the LDAP federation as described
-   in [docs/INSTALL.md](../docs/INSTALL.md#5-realm). Set the realm-wide
-   `browserFlow=kc2t browser` and the realm attribute
-   `kc2t.forgot.url=https://<public-host>/forgot`, install the theme and check
-   the login page, `/forgot` and `/tma` through the proxy or tunnel.
+5. Создайте realm, flow, клиентов и федерацию LDAP, как описано в [docs/INSTALL.md](../docs/INSTALL.md#5-realm). Задайте `browserFlow=kc2t browser` на уровне realm и атрибут realm `kc2t.forgot.url=https://<public-host>/forgot`, установите тему и проверьте страницу входа, `/forgot` и `/tma` через прокси или туннель.
 
-6. Enable the public route. With a loopback listener use the default
-   `KC2T_HTTP_ADDR=127.0.0.1:8080` and point the local proxy or cloudflared at
-   `http://127.0.0.1:8080`. Set `KC2T_PUBLIC_URL` to the HTTPS origin; it is
-   required and must not be derived from request headers.
+6. Включите публичный маршрут. Если слушатель привязан к loopback, используйте значение по умолчанию `KC2T_HTTP_ADDR=127.0.0.1:8080` и направьте локальный прокси или cloudflared на `http://127.0.0.1:8080`. Укажите в `KC2T_PUBLIC_URL` HTTPS-origin; переменная обязательна, и её значение не должно вычисляться из заголовков запроса.
 
-## Form B: systemd, two nodes
+## Вариант B: systemd, два узла
 
-Both nodes run the same Keycloak distribution, the same kc2t binary and the
-same unit. HTTP is active/active; only the background `telegram-poller` lease
-has one holder at a time.
+На обоих узлах работают один и тот же дистрибутив Keycloak, один и тот же бинарник kc2t и один и тот же unit. HTTP работает в режиме active/active; только у фоновой lease `telegram-poller` в каждый момент времени один владелец.
 
-1. Prepare the shared PostgreSQL database and a shared `secret.key`. The same
-   `secret.key` is installed on both nodes so sealed cookies work on either
-   node. Copy `recovery-code.key` as well, or keep one shared value.
+1. Подготовьте общую базу данных PostgreSQL и общий `secret.key`. Один и тот же `secret.key` устанавливается на оба узла, чтобы запечатанные cookie работали на любом из них. Скопируйте также `recovery-code.key` или используйте одно общее значение.
 
-2. On each node follow Form A for the user, directories, binaries, unit,
-   provider JAR and `kc.sh build`. Keep `KC2T_DB_MIGRATE_ON_START=false` on
-   both nodes after the one-shot migration. Run the migration on one node
-   only: set the flag to `true` in `/etc/kc2t/kc2t.env` on node A, restart
-   `kc2t`, check the log for `database migrations applied`, set the flag back
-   to `false` and restart. Node B never migrates on its own.
+2. На каждом узле выполните шаги варианта A для пользователя, каталогов, бинарников, unit-файла, JAR-файла провайдера и `kc.sh build`. После однократной миграции оставляйте `KC2T_DB_MIGRATE_ON_START=false` на обоих узлах. Выполните миграцию только на одном узле: установите флаг в `true` в `/etc/kc2t/kc2t.env` на узле A, перезапустите `kc2t`, проверьте журнал на наличие строки `database migrations applied`, верните флаг в `false` и перезапустите сервис. Узел B никогда не выполняет миграцию самостоятельно.
 
-3. Listener and firewall contract for two nodes:
+3. Требования к слушателям и firewall для двух узлов:
 
-   - `KC2T_HTTP_ADDR=127.0.0.1:8080` when each node has its own local
-     cloudflared connector; the connector origin is the same loopback address.
-   - `KC2T_HTTP_ADDR=0.0.0.0:8090` when a shared Angie or remote connector
-     reaches the node address. Allow port 8090 only from the proxy nodes and
-     loopback in the host firewall (`nftables`, `iptables` or the cloud
-     security group); never open it to the LAN or the Internet.
-   - `KC2T_ADMIN_ADDR` stays on `127.0.0.1:8081` on every node. It is never a
-     proxy upstream.
+   - `KC2T_HTTP_ADDR=127.0.0.1:8080`, если у каждого узла есть собственный локальный коннектор cloudflared; origin коннектора — тот же loopback-адрес.
+   - `KC2T_HTTP_ADDR=0.0.0.0:8090`, если общий Angie или удалённый коннектор обращается к адресу узла. Разрешите порт 8090 только с прокси-узлов и loopback в firewall хоста (`nftables`, `iptables` или security group облака); никогда не открывайте его в LAN или Интернет.
+   - `KC2T_ADMIN_ADDR` остаётся на `127.0.0.1:8081` на каждом узле. Он никогда не используется как upstream прокси.
 
-   The SPI execution config stores one `service_url` shared by both Keycloak
-   nodes. A working two-node layout is:
+   Конфигурация выполнения SPI хранит один `service_url`, общий для обоих узлов Keycloak. Рабочая схема для двух узлов:
 
-   - each node's kc2t binds `0.0.0.0:8090` with `KC2T_ADMIN_ADDR=127.0.0.1:8081`;
-   - the host firewall accepts port 8090 on the node address only from Angie
-     and loopback, and accepts it on loopback for the local Keycloak;
-   - the Keycloak execution config uses `service_url=http://127.0.0.1:8090`
-     on both nodes.
+   - kc2t на каждом узле слушает `0.0.0.0:8090` с `KC2T_ADMIN_ADDR=127.0.0.1:8081`;
+   - firewall хоста принимает порт 8090 на адресе узла только от Angie и loopback, а на loopback — для локального Keycloak;
+   - конфигурация выполнения Keycloak использует `service_url=http://127.0.0.1:8090` на обоих узлах.
 
-   That gives each Keycloak node a local loopback path to its kc2t and lets
-   Angie reach both nodes without an undeclared NAT or DNAT rule. If you choose
-   a different layout, write the explicit narrow CIDR rules in your firewall
-   and use one `service_url` that resolves from both Keycloak nodes. See
-   [docs/REVERSE-PROXY.md](../docs/REVERSE-PROXY.md#spi-service-url-and-two-keycloak-nodes).
+   Так каждый узел Keycloak получает локальный loopback-путь к своему kc2t, а Angie может обращаться к обоим узлам без необъявленного правила NAT или DNAT. Если выбрана другая схема, пропишите в firewall явные узкие CIDR-правила и используйте один `service_url`, который разрешается с обоих узлов Keycloak. См. [docs/REVERSE-PROXY.md](../docs/REVERSE-PROXY.md#spi-service_url-и-два-узла-keycloak).
 
-4. Front the two nodes with one public hostname through an Angie reverse proxy
-   or a Cloudflare Tunnel (`cloudflared`); both ingress paths are verified.
-   Example configurations are in `deploy/angie/kc2t.conf.example` and
-   `deploy/cloudflared/config.yml.example`. Set `KC2T_TRUSTED_PROXIES` to the
-   actual proxy source CIDRs; bare addresses are rejected. Do not enable
-   `KC2T_TRUST_PROXY` for a new installation.
+4. Поставьте перед двумя узлами один публичный hostname через обратный прокси Angie или Cloudflare Tunnel (`cloudflared`); поддерживаются оба варианта ingress. Примеры конфигураций находятся в `deploy/angie/kc2t.conf.example` и `deploy/cloudflared/config.yml.example`. Укажите в `KC2T_TRUSTED_PROXIES` фактические CIDR-адреса источников прокси; адреса без маски отклоняются. Не включайте `KC2T_TRUST_PROXY` в новой установке.
 
-5. Reconcile the realm on both nodes (the database and Infinispan carry the
-   Keycloak sessions). The confirmed scheme sets the realm-wide
-   `browserFlow=kc2t browser` and does not use client-level flow overrides; set
-   `kc2t.forgot.url=https://<public-host>/forgot` in every realm as described
-   in [docs/INSTALL.md](../docs/INSTALL.md#5-realm).
+5. Синхронизируйте realm на обоих узлах (сессии Keycloak хранятся в базе данных и Infinispan). Схема задаёт `browserFlow=kc2t browser` на уровне realm и не использует переопределения flow на уровне клиентов; задайте `kc2t.forgot.url=https://<public-host>/forgot` в каждом realm, как описано в [docs/INSTALL.md](../docs/INSTALL.md#5-realm).
 
-## Files and modes (systemd form)
+## Файлы и права доступа (вариант systemd)
 
-| Path | Mode | Owner |
+| Путь | Права | Владелец |
 | --- | --- | --- |
 | `/opt/kc2t/kc2t` | 0755 | `root:root` |
 | `/opt/kc2t/kc2tctl` | 0755 | `root:root` |
-| `/opt/kc2t/kc2t.prev` | 0755 | `root:root` — previous binary |
+| `/opt/kc2t/kc2t.prev` | 0755 | `root:root` — предыдущий бинарник |
 | `/etc/kc2t/` | 0750 | `root:kc2t` |
 | `/etc/kc2t/kc2t.env` | 0600 | `root:kc2t` |
 | `/etc/kc2t/db.dsn` | 0600 | `kc2t:kc2t` |
@@ -172,7 +115,4 @@ has one holder at a time.
 | `/opt/keycloak/providers/kc2t-provider.jar` | 0644 | `keycloak:keycloak` |
 | `/var/lib/kc2t/` | 0700 | `kc2t:kc2t` |
 
-The service token is one value in two files: `/etc/kc2t/service-token` (the
-service checks it) and `/etc/keycloak/kc2t-provider-token` (the provider sends
-it). Keycloak runs as its own user and must not read `/etc/kc2t`.
-
+Токен сервиса — одно значение в двух файлах: `/etc/kc2t/service-token` (сервис проверяет его) и `/etc/keycloak/kc2t-provider-token` (провайдер отправляет его). Keycloak работает под собственным пользователем и не должен иметь доступ на чтение к `/etc/kc2t`.

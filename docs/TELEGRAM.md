@@ -1,109 +1,76 @@
 # TELEGRAM
 
-## Create the bot
+Русский | [English](TELEGRAM.en.md)
 
-1. Open `@BotFather`, send `/newbot`, choose a name and a username that ends in
-   `bot`. The username is `kc2t_bot_username`; the login page links to
-   `https://t.me/<username>`.
-2. Copy the token into `/etc/kc2t/telegram-bot-token` (0600 `kc2t:kc2t`). The
-   token never goes into git, a chat or a ticket.
-3. Send `/setdescription` and `/setabouttext` only if the service does not set
-   them. On start the service writes the commands, the description, the short
-   description and the menu button itself, and falls back silently when
-   Telegram refuses.
+## Создание бота
 
-## Domain and the Mini App
+1. Откройте `@BotFather`, отправьте `/newbot`, выберите имя и username, заканчивающийся на `bot`. Username задаётся в `kc2t_bot_username`; страница входа ссылается на `https://t.me/<username>`.
+2. Скопируйте токен в `/etc/kc2t/telegram-bot-token` (права 0600, владелец `kc2t:kc2t`). Токен никогда не попадает в git, чат или тикет.
+3. Отправляйте `/setdescription` и `/setabouttext`, только если служба не задаёт их сама. При запуске служба сама записывает команды, описание, краткое описание и кнопку меню и без ошибок переходит к резервному варианту, если Telegram отклоняет запрос.
 
-The Mini App runs at `<KC2T_PUBLIC_URL>/tma` over HTTPS. Telegram opens a
-`web_app` button only when the URL host is bound to the bot:
+## Домен и Mini App
 
-1. `/setdomain` in BotFather, choose the bot, send the host of
-   `KC2T_PUBLIC_URL` without the scheme, for example `kc2t.example.com`.
-2. The service sets the menu button to `web_app` with that URL. Check from a
-   client that the menu shows one button that opens the cabinet inside Telegram.
-3. If Telegram rejects the menu button, the service keeps the commands
-   (`/start`, `/help`) and the inline button falls back to a text message. The
-   cabinet stays reachable in a browser.
+Mini App работает по адресу `<KC2T_PUBLIC_URL>/tma` через HTTPS. Telegram открывает кнопку `web_app` только когда хост URL привязан к боту:
 
-The Mini App does not use the OIDC redirect: the web view cannot keep the
-cross-domain cookie. `/tma` sends `initData` to `POST /auth/tma`; the service
-verifies the HMAC with the bot token and issues the sealed cabinet cookie.
+1. В BotFather выполните `/setdomain`, выберите бота и отправьте хост из `KC2T_PUBLIC_URL` без схемы, например `kc2t.example.com`.
+2. Служба устанавливает кнопку меню `web_app` с этим URL. Проверьте в клиенте, что меню показывает одну кнопку, открывающую кабинет внутри Telegram.
+3. Если Telegram отклоняет кнопку меню, служба сохраняет команды (`/start`, `/help`), а inline-кнопка переходит к текстовому сообщению. Кабинет остаётся доступным в браузере.
+
+Mini App не использует OIDC-редирект: web view не может сохранять кросс-доменный cookie. `/tma` отправляет `initData` в `POST /auth/tma`; служба проверяет HMAC с токеном бота и выдаёт запечатанный cookie кабинета.
 
 ## initData
 
-Telegram signs the launch parameters with a key derived from the bot token:
+Telegram подписывает параметры запуска ключом, производным от токена бота:
 
-- the signature covers every field except `hash`; `signature` is part of the
-  signed payload and is not ignored;
-- `auth_date` must be no older than 5 minutes;
-- the server clock may differ by 60 seconds at most;
-- `user.id` is matched against `kc2tTelegramId` in AD; `webapp_not_linked` means
-  no account carries that ID;
-- the chat must be activated (`/start` once); otherwise `webapp_not_activated`.
+- подпись охватывает все поля, кроме `hash`; `signature` входит в подписанный payload и не игнорируется;
+- `auth_date` должен быть не старше 5 минут;
+- часы сервера могут расходиться не более чем на 60 секунд;
+- `user.id` сверяется с `kc2tTelegramId` в AD; `webapp_not_linked` означает, что ни одна учётная запись не содержит этот ID;
+- чат должен быть активирован (`/start` хотя бы один раз); иначе `webapp_not_activated`.
 
-The session lives 2 hours. Every page request rechecks the binding, so a change
-of `kc2tTelegramId` closes the cabinet on the next request.
+Сессия живёт 2 часа. Каждый запрос страницы заново проверяет привязку, поэтому изменение `kc2tTelegramId` закрывает кабинет при следующем запросе.
 
-The exchange endpoint accepts 10 attempts per minute per address and then answers
-`429`. A valid `initData` carries a signature, so this limit stops hammering, not
-guessing.
+Endpoint обмена принимает 10 попыток в минуту с одного адреса, после чего отвечает `429`. Корректный `initData` содержит подпись, поэтому этот лимит защищает от навязчивых повторов, а не от перебора.
 
-## Start is mandatory
+## Start обязателен
 
-The service can write to a chat only after the user pressed Start. A challenge
-for a chat that never started fails with `not_activated`, and the login page says
-so. The forgot flow behaves the same: no Start, no message.
+Служба может писать в чат только после того, как пользователь нажал Start. Challenge для чата, который ни разу не запускался, завершается ошибкой `not_activated`, и страница входа сообщает об этом. Сценарий «забыли пароль» работает так же: нет Start — нет сообщения.
 
-A user who blocked the bot gets a delivery error. The login refuses and asks to
-unblock the bot and press Start again. A blocked chat also reports
-`not_activated` for a new challenge.
+Пользователь, заблокировавший бота, получает ошибку доставки. Вход отклоняется и предлагает разблокировать бота и снова нажать Start. Заблокированный чат также возвращает `not_activated` для нового challenge.
 
-## Bot API limits
+## Лимиты Bot API
 
-| Limit | Consequence |
+| Лимит | Последствие |
 | --- | --- |
-| 4096 characters per message | long texts are truncated by the service |
-| about 30 messages per second to different chats | the delivery queue is processed by one lease owner |
-| about 1 message per second to one chat | a retry waits; the message is not dropped silently |
-| `429` with `retry_after` | the service returns `429` to the provider, which shows the rate-limited page with the wait |
-| one `getUpdates` consumer per token | two polling processes cause `Conflict: terminated by other getUpdates request` |
+| 4096 символов на сообщение | длинные тексты обрезаются службой |
+| около 30 сообщений в секунду в разные чаты | очередь доставки обрабатывает один владелец lease |
+| около 1 сообщения в секунду в один чат | повтор ожидает; сообщение не теряется молча |
+| `429` с `retry_after` | служба возвращает `429` провайдеру, который показывает страницу ограничения с временем ожидания |
+| один потребитель `getUpdates` на токен | два процесса polling вызывают `Conflict: terminated by other getUpdates request` |
 
-Long polling runs only on the replica that holds the `telegram-poller` lease.
-Both replicas may run the service; only one talks to Telegram.
+Long polling работает только на реплике, удерживающей lease `telegram-poller`. Обе реплики могут запускать службу; с Telegram общается только одна.
 
-Delivery is attempted up to 3 times. A blocked chat stops the attempts. A
-message that still fails is recorded with `challenge.delivery_failed`.
+Доставка выполняется до 3 попыток. Заблокированный чат прекращает попытки. Сообщение, которое всё равно не удаётся доставить, фиксируется с `challenge.delivery_failed`.
 
-The request that creates a challenge and the delivery worker of the lease
-holder can both reach the same queued row. Before calling Telegram, each sender
-claims the delivery row in PostgreSQL with one conditional update, so one
-challenge produces one message. A lost claim is not an error: the request
-answers `pending` with the challenge token, and the wait page follows the
-outcome by polling. A message whose challenge was replaced while it was in
-flight stays in the chat with its buttons removed, and the replacement carries
-the retry.
+Запрос, создающий challenge, и обработчик доставки владельца lease могут оба дойти до одной и той же строки очереди. Перед обращением к Telegram каждый отправитель захватывает строку доставки в PostgreSQL одним условным обновлением, поэтому один challenge порождает одно сообщение. Проигранный захват не считается ошибкой: запрос отвечает `pending` с токеном challenge, а страница ожидания отслеживает результат опросом. Сообщение, чей challenge был заменён во время отправки, остаётся в чате с удалёнными кнопками, а повторную попытку выполняет замена.
 
-## Rate limits of kc2t
+## Лимиты kc2t
 
-| Limit | Value |
+| Лимит | Значение |
 | --- | --- |
-| Resend for the same kind (login, reset, codes) | 60 seconds |
-| Challenges per user, all kinds | 3 in 5 minutes |
-| Forgot requests per username | 3 in 15 minutes |
-| Forgot requests per IP | 10 in 15 minutes |
+| Повторная отправка того же типа (вход, сброс, коды) | 60 секунд |
+| Challenges на пользователя, всех типов | 3 за 5 минут |
+| Запросы «забыли пароль» на username | 3 за 15 минут |
+| Запросы «забыли пароль» на IP | 10 за 15 минут |
 
-A refusal is `429` with `Retry-After`, and the provider renders
-`kc2t-rate-limited` with the number of seconds. The limit is a soft refusal: it
-does not increase the failed-login counter of the Keycloak account.
+Отказ возвращается как `429` с `Retry-After`, а провайдер отображает `kc2t-rate-limited` с числом секунд. Лимит действует как мягкий отказ: он не увеличивает счётчик неудачных входов учётной записи Keycloak.
 
-The resend interval is per kind, so a password reset right after a login is not
-blocked. The 3-in-5-minutes cap counts every kind together.
+Интервал повторной отправки действует отдельно для каждого типа, поэтому сброс пароля сразу после входа не блокируется. Ограничение 3 за 5 минут считает все типы вместе.
 
-## Checklist for a new installation
+## Проверка после настройки
 
-1. `getMe` returns the bot with the expected username.
-2. `getChatMenuButton` returns `web_app` with `<KC2T_PUBLIC_URL>/tma`.
-3. `/start` in the client stores the chat; the log shows `chat.activated`.
-4. A login on the Keycloak page delivers one message with the confirmation
-   buttons; the Approve button opens the confirmation page inside Telegram.
-5. `/tma` opens the cabinet in the Mini App after Start.
+1. `getMe` возвращает бота с ожидаемым username.
+2. `getChatMenuButton` возвращает `web_app` с `<KC2T_PUBLIC_URL>/tma`.
+3. `/start` в клиенте сохраняет чат; в журнале появляется `chat.activated`.
+4. Вход под рабочей учётной записью на странице Keycloak доставляет одно сообщение с кнопками подтверждения; кнопка Approve открывает страницу подтверждения внутри Telegram.
+5. `/tma` открывает кабинет в Mini App после Start.

@@ -1,33 +1,18 @@
-# OPERATIONS
+# Эксплуатация
 
-## Topology
+Русский | [English](OPERATIONS.en.md)
 
-Two nodes (`<node-a>`, `<node-b>`) run the same Keycloak distribution, the same
-kc2t binary and the same systemd unit. PostgreSQL is a shared database (for
-example Patroni with one write node). A reverse proxy or Cloudflare Tunnel
-publishes the single public hostname. Deployment is verified both behind an
-Angie reverse proxy and through a Cloudflare Tunnel (`cloudflared`), with
-realm-wide `browserFlow=kc2t browser`. The service is stateless apart from
-PostgreSQL and the shared keys; only the background role is exclusive.
+## Топология
 
-## Reverse proxy and HTTP HA
+Два узла (`<node-a>`, `<node-b>`) запускают один и тот же дистрибутив Keycloak, один и тот же бинарник kc2t и один и тот же systemd unit. PostgreSQL — общая база данных (например, Patroni с одним write-узлом). Единый публичный hostname публикуется через reverse proxy или Cloudflare Tunnel. Поддерживаются Angie reverse proxy и Cloudflare Tunnel (`cloudflared`) на одном публичном hostname, с параметром `browserFlow=kc2t browser` на уровне realm. Сервис не хранит состояние вне PostgreSQL и общих ключей; эксклюзивной является только фоновая роль.
 
-Both HTTP nodes are active. Sealed cabinet cookies work on either node because
-both read the same `secret.key`; challenges, audit and lease state live in
-PostgreSQL. Keep `KC2T_PUBLIC_URL` identical on both nodes, with the same single
-hostname in Angie and cloudflared. The realm attribute `kc2t.forgot.url` in
-every realm must use that same external hostname; changing the public hostname
-updates `KC2T_PUBLIC_URL` on both nodes and the attribute in each realm, without
-rebuilding the provider JAR.
+## Обратный прокси и HTTP HA
 
-`KC2T_TRUSTED_PROXIES` must contain the actual proxy source CIDRs. Match each
-node's `KC2T_HTTP_ADDR` to its cloudflared origin and firewall an internal bind
-to Angie and loopback. The admin listener never leaves loopback. Configuration
-examples, the listener contract and the two-node `service_url` layout are in
-[docs/REVERSE-PROXY.md](REVERSE-PROXY.md).
+Оба HTTP-узла активны. Запечатанные cookie кабинета работают на любом узле, потому что оба читают один и тот же `secret.key`; challenges, audit и состояние lease хранятся в PostgreSQL. `KC2T_PUBLIC_URL` должен быть одинаковым на обоих узлах, а в Angie и cloudflared должен использоваться один и тот же единственный hostname. Атрибут realm `kc2t.forgot.url` в каждом realm должен указывать на тот же внешний hostname; при смене публичного hostname обновляются `KC2T_PUBLIC_URL` на обоих узлах и атрибут в каждом realm без пересборки provider JAR.
 
-During a rolling stop, drain the node on its private listener, wait until
-`/readyz` answers 503, and only then stop the service:
+`KC2T_TRUSTED_PROXIES` должен содержать фактические CIDR-источники прокси. `KC2T_HTTP_ADDR` каждого узла должен совпадать с его origin в cloudflared; внутренний bind ограничьте в firewall, оставив доступ только для Angie и loopback. Admin-listener никогда не выходит за пределы loopback. Примеры конфигурации, контракт слушателей и схема `service_url` для двух узлов приведены в [docs/REVERSE-PROXY.md](REVERSE-PROXY.md).
+
+При плановой остановке в рамках rolling-процедуры переведите узел в drain через его приватный listener, дождитесь, пока `/readyz` начнёт отвечать 503, и только затем остановите сервис:
 
 ```bash
 /opt/kc2t/kc2tctl drain
@@ -35,58 +20,40 @@ curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8081/readyz
 systemctl stop kc2t
 ```
 
-`drain` changes what readiness reports and nothing else: the process keeps
-serving the requests it already has, keeps its leases, and the lease holder
-keeps delivering. `/healthz` stays 200 while the process is draining, so a 503
-from `/readyz` is not a crash. `kc2tctl resume` puts the node back into the
-upstream; a restarted process starts ready and never keeps the drain state.
+`drain` меняет только то, что сообщает readiness: процесс продолжает обслуживать уже поступившие запросы, сохраняет свои lease, а владелец lease продолжает доставку. `/healthz` остаётся 200, пока процесс находится в drain, поэтому 503 от `/readyz` не означает сбой. `kc2tctl resume` возвращает узел в upstream; перезапущенный процесс стартует в состоянии ready и никогда не сохраняет drain-состояние.
 
-Angie must not retry non-idempotent POST requests:
-`forgot`, reset and consume can have side effects on the first node even when
-the response is lost. Public health, metrics and admin paths return 404.
+Angie не должен повторять неидемпотентные POST-запросы: `forgot`, reset и consume могут вызвать побочные эффекты на первом узле, даже если ответ потерян. Публичные пути health, metrics и admin возвращают 404.
 
-Keycloak HA is a separate concern: Infinispan/JGroups and the shared Keycloak
-database carry its SSO sessions. They are not kc2t sealed cabinet sessions.
+Отказоустойчивость Keycloak — отдельная задача: SSO-сессии Keycloak хранятся в Infinispan/JGroups и общей базе данных Keycloak. Это не запечатанные сессии кабинета kc2t.
 
-## Schema and migrations
+## Схема и миграции
 
-Schema version 5 adds `leases`. Migrations are additive: an older binary keeps
-serving on a newer schema and logs a warning only when the schema is behind the
-binary.
+Версия схемы 5 добавляет `leases`. Миграции аддитивны: старый бинарник продолжает обслуживать запросы на более новой схеме и пишет предупреждение только тогда, когда схема отстаёт от бинарника.
 
-- A migration is a one-shot operation run on one node before the new binary
-  serves.
-- In the two-node form keep `KC2T_DB_MIGRATE_ON_START=false` on both nodes.
-  For the release procedure set the flag to `true` on one node only, restart
-  `kc2t`, confirm `database migrations applied`, set it back to `false` and
-  restart. The second node never migrates on start.
-- Applying the same migrations twice is a no-op (`make db-migrate-check` proves
-  it on a fresh database).
-- A binary rollback does not roll back the schema.
+- Миграция выполняется однократно на одном узле перед тем, как новый бинарник начнёт обслуживать запросы.
+- В двухузловой конфигурации `KC2T_DB_MIGRATE_ON_START=false` должен быть задан на обоих узлах. В процедуре выпуска установите флаг в `true` только на одном узле, перезапустите `kc2t`, убедитесь, что в логе появилось `database migrations applied`, верните `false` и перезапустите сервис. Второй узел никогда не выполняет миграции при старте.
+- Повторное применение тех же миграций ничего не меняет.
+- Откат бинарника не откатывает схему.
 
-## The background role
+## Фоновая роль
 
-`telegram-poller` is a row in `leases`. The holder long-polls Telegram, delivers
-queued messages and runs the retention sweep. Every replica reports its own
-`kc2t_lease_owner` value.
+`telegram-poller` — строка в `leases`. Владелец роли выполняет long-polling Telegram, доставляет сообщения из очереди и запускает очистку по retention. Каждая реплика сообщает собственное значение `kc2t_lease_owner`.
 
 ```bash
 /opt/kc2t/kc2tctl lease telegram-poller
 curl -s http://127.0.0.1:8081/metrics | grep kc2t_lease_owner
 ```
 
-| Value | Meaning |
+| Значение | Смысл |
 | --- | --- |
-| renew | every 10 seconds |
-| expiry without renew | 30 seconds |
-| retry for a replica without the role | 1 second |
-| graceful release on shutdown | immediately |
+| renew (продление) | каждые 10 секунд |
+| истечение без renew | 30 секунд |
+| повтор для реплики без роли | 1 секунда |
+| плавное освобождение при остановке | немедленно |
 
-The epoch grows on every acquisition. A renewal must match both owner and epoch,
-so a paused replica cannot renew a role that another node took over. Lease time
-comes from `now()` in PostgreSQL, not from the node clocks.
+Значение epoch увеличивается при каждом захвате роли. Продление должно совпадать и по владельцу, и по epoch, поэтому приостановленная реплика не может продлить роль, которую уже забрал другой узел. Время lease берётся из `now()` в PostgreSQL, а не из часов узла.
 
-## Failover
+## Переключение при отказе
 
 ```bash
 # on the current holder
@@ -95,72 +62,58 @@ systemctl stop kc2t
 /opt/kc2t/kc2tctl lease telegram-poller
 ```
 
-Expected:
+Ожидаемый результат:
 
-- the role moves to the other node;
-- a new login challenge arrives and its button works;
-- no duplicate message appears;
-- `/tma` answers 200 on both nodes.
+- роль переходит на другой узел;
+- приходит новый login challenge, и его кнопка работает;
+- дубликат сообщения не появляется;
+- `/tma` отвечает 200 на обоих узлах.
 
-A graceful stop releases the role at once (a measured hand-over on the test
-installation was 0.61 to 0.70 seconds). A crash or a killed host costs up to 30
-seconds, the lease expiry.
+Плавная остановка освобождает роль сразу (передача занимает менее секунды). Аварийное завершение процесса или потеря узла приводит к задержке до 30 секунд — до истечения lease.
 
-A restart of the holder moves the role to the other node and back. Challenges
-survive because their rows live in PostgreSQL.
+Перезапуск владельца роли переводит роль на другой узел и обратно. Challenges сохраняются, потому что их строки хранятся в PostgreSQL.
 
-## Backups
+## Резервное копирование
 
-| What | How | Restore |
+| Что | Как | Восстановление |
 | --- | --- | --- |
-| PostgreSQL `kc2t` | database backup or replica plus WAL archiving | restore the backup or promote a replica |
-| `secret.key` | copy from `/etc/kc2t/secret.key` (0600) | without it the sealed values cannot be read; a database backup alone is not enough |
-| `recovery-code.key` | same | without it stored code HMACs cannot be compared |
-| `/etc/kc2t/kc2t.env` | configuration backup | recreate from the bundle and installation notes |
-| `kc2t-provider.jar` | part of the release bundle | reinstall from the bundle |
+| PostgreSQL `kc2t` | резервная копия базы или реплика с архивированием WAL | восстановить копию или повысить реплику (promote) |
+| `secret.key` | копия из `/etc/kc2t/secret.key` (0600) | без него запечатанные значения прочитать нельзя; одной резервной копии базы недостаточно |
+| `recovery-code.key` | аналогично | без него нельзя сравнить сохранённые HMAC-коды |
+| `/etc/kc2t/kc2t.env` | резервная копия конфигурации | воссоздать по bundle и заметкам об установке |
+| `kc2t-provider.jar` | входит в release bundle | переустановить из bundle |
 
-Back up the two keys with the database, in the same schedule. Store them apart
-from the database media: a stolen pair of both is a full compromise.
+Резервируйте оба ключа вместе с базой данных по одному и тому же расписанию. Храните их отдельно от носителей базы данных: кража обоих ключей означает полную компрометацию.
 
-## Secret rotation
+## Ротация секретов
 
-| Secret | Procedure | Effect |
+| Секрет | Процедура | Эффект |
 | --- | --- | --- |
-| Bot token | rotate in BotFather, write the new file on both nodes, restart both | every open Mini App page must be reopened; a delivery attempt with the old token fails |
-| SPI token | write the same new value to `/etc/kc2t/service-token` and `/etc/keycloak/kc2t-provider-token` on a node, restart `kc2t` and Keycloak | a mismatch between the two files on a node makes the provider fail until both are updated |
-| Admin API token | new value in `/etc/kc2t/admin-token`, restart `kc2t` | `kc2tctl` on that node uses the same file |
-| Cabinet/client secret | rotate in Keycloak, update the file, restart `kc2t` | open cabinet sessions survive; the next token refresh uses the new secret |
-| AD bind password | change in AD, write `/etc/kc2t/ad-bind-password`, restart | a wrong value makes all AD operations fail closed |
-| Master key, recovery-code key | not rotatable in place | rotating invalidates every sealed value or code; treat as a migration |
+| Bot token | сменить в BotFather, записать новый файл на обоих узлах, перезапустить оба | все открытые страницы Mini App нужно открыть заново; попытка доставки со старым токеном завершается ошибкой |
+| SPI token | записать одно и то же новое значение в `/etc/kc2t/service-token` и `/etc/keycloak/kc2t-provider-token` на узле, перезапустить `kc2t` и Keycloak | несовпадение двух файлов на узле приводит к отказу provider, пока оба не будут обновлены |
+| Admin API token | новое значение в `/etc/kc2t/admin-token`, перезапуск `kc2t` | `kc2tctl` на этом узле использует тот же файл |
+| Cabinet/client secret | сменить в Keycloak, обновить файл, перезапустить `kc2t` | открытые сессии кабинета сохраняются; следующее обновление токена использует новый секрет |
+| AD bind password | сменить в AD, записать `/etc/kc2t/ad-bind-password`, перезапустить | неверное значение приводит к отказу всех операций AD по принципу fail closed |
+| Master key, recovery-code key | нельзя сменить на месте (in place) | при смене все запечатанные значения и коды становятся недействительными; рассматривайте это как миграцию |
 
-Rotate the Keycloak `kc2t-admin` secret per realm when the client is recreated
-or the secret is exposed; update `/etc/kc2t/keycloak-client-secret` and restart
-`kc2t`. The full procedure with commands is in [deploy/RUNBOOK.md](../deploy/RUNBOOK.md).
+Секрет Keycloak `kc2t-admin` меняйте отдельно для каждого realm, когда клиент пересоздаётся или секрет раскрыт; обновите `/etc/kc2t/keycloak-client-secret` и перезапустите `kc2t`. Полная процедура с командами приведена в [deploy/RUNBOOK.md](../deploy/RUNBOOK.md).
 
-## PostgreSQL pools
+## Пулы PostgreSQL
 
-The service opens at most `KC2T_DB_MAX_CONNS=10` connections per replica.
-Keycloak defaults to a pool of up to 100 per node. With `max_connections=200`,
-two Keycloak nodes alone can exhaust the server. Set `db-pool-max-size` to 20 to
-25 per Keycloak node. Keep the sum of both pools plus the service below the
-server limit with headroom for administration.
+Сервис открывает не более `KC2T_DB_MAX_CONNS=10` соединений на реплику. Keycloak по умолчанию использует пул до 100 соединений на узел. При `max_connections=200` два узла Keycloak сами по себе могут исчерпать лимит сервера. Установите `db-pool-max-size` в значение от 20 до 25 на узел Keycloak. Сумма обоих пулов и соединений сервиса должна оставаться ниже лимита сервера с запасом для администрирования.
 
-## Changing kc2tTelegramId
+## Изменение kc2tTelegramId
 
-Only a domain administrator writes the attribute. The order matters:
+Атрибут записывает только администратор домена. Порядок действий важен:
 
-1. If the user has a new Telegram account, they press Start in the bot first.
-2. Write the numeric ID into `kc2tTelegramId`, or clear it.
-3. The Mini App session and the open cabinet page close on the next request; the
-   next login uses the new binding.
-4. Review `audit` for `challenge.approved`, `admin.password_reset` and
-   `password_reset.completed` in the window between the compromise and the
-   change.
+1. Если у пользователя новый аккаунт Telegram, сначала он нажимает Start в боте.
+2. Запишите числовой ID в `kc2tTelegramId` или очистите атрибут.
+3. Сессия Mini App и открытая страница кабинета закрываются при следующем запросе; следующий вход использует новую привязку.
+4. Проверьте `audit` на события `challenge.approved`, `admin.password_reset` и `password_reset.completed` в интервале между компрометацией и изменением.
 
-Do not delegate the write to users or support. There is no kc2t command for it;
-the attribute is the source of truth.
+Не делегируйте запись пользователям или поддержке. В kc2t нет команды для этого; источник истины — атрибут.
 
-## Routine checks
+## Регулярные проверки
 
 ```bash
 systemctl is-active kc2t keycloak cloudflared
@@ -171,26 +124,18 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<public-host>/forgot
 journalctl -u kc2t --since '-1h' | grep -c 'level=ERROR'
 ```
 
-## Maintenance window
+## Окно обслуживания
 
-The service tolerates a rolling restart of either node without a window: the
-other replica serves HTTP, and the lease moves. Keycloak restarts are visible to
-users on that node; do them one node at a time and keep the second node in the
-pool. A schema migration is the only step that needs a short window: apply it
-once on one node with `KC2T_DB_MIGRATE_ON_START=true`, then set the flag back to
-`false` and restart both replicas.
+Сервис допускает rolling-перезапуск любого узла без окна обслуживания: вторая реплика обслуживает HTTP, а lease переходит к ней. Перезапуски Keycloak заметны пользователям на этом узле; выполняйте их по одному узлу за раз и держите второй узел в пуле. Единственный шаг, требующий короткого окна, — миграция схемы: выполните её один раз на одном узле с `KC2T_DB_MIGRATE_ON_START=true`, затем верните флаг в `false` и перезапустите обе реплики.
 
-## Known limitations
+## Ограничения
 
-These items are not verified or not finished in v0.1.0. Each one names the
-condition that closes it.
+Ниже перечислены ограничения продукта.
 
-| Limitation | Condition to close |
+| Ограничение | Условие устранения |
 | --- | --- |
-| The automated install smoke runs without AD; environment-specific acceptance with real AD and Telegram is performed by the administrator. | Run the checklist in [docs/INSTALL.md](INSTALL.md#verification-checklist) end to end in the target environment. |
-| The production domain is not chosen; `KC2T_PUBLIC_URL` and the realm attribute `kc2t.forgot.url` are set per installation. | Choose the domain and set `KC2T_PUBLIC_URL=https://<public-host>` in the service environment and `kc2t.forgot.url=https://<public-host>/forgot` in every realm; the provider JAR is domain-independent and needs no rebuild. |
-| `pwdLastSet` is not delegated and `forced_change` is not supported. | Delegate the right, or accept resets without forced change; the reset reports `forced_change: false`. |
-| The database TLS mode depends on the PostgreSQL deployment. | Enable a TLS listener on the database before using an untrusted network. |
-| `KC2T_DB_MIGRATE_ON_START` must be `false` on both nodes after the one-shot migration. | Keep migrations in the release procedure and run the flag on one node only. |
-| `secret.key` and `recovery-code.key` cannot be rotated in place. | Treat rotation as a data migration with a planned re-sealing window. |
-| Recovery-code generation and login, the Mini App cabinet walk-through, and a password change after the last reset belong to live acceptance. | Finish the matrix with real accounts. |
+| Рабочий домен не задан заранее; `KC2T_PUBLIC_URL` и атрибут realm `kc2t.forgot.url` задаются при каждой установке. | Выберите домен и укажите `KC2T_PUBLIC_URL=https://<public-host>` в окружении сервиса и `kc2t.forgot.url=https://<public-host>/forgot` в каждом realm; provider JAR не зависит от домена и не требует пересборки. |
+| `pwdLastSet` не делегирован, а `forced_change` не поддерживается. | Делегируйте право или примите сброс без принудительной смены пароля; reset сообщает `forced_change: false`. |
+| Режим TLS для базы данных зависит от развёртывания PostgreSQL. | Включите TLS-listener на базе данных перед использованием недоверенной сети. |
+| `KC2T_DB_MIGRATE_ON_START` должен быть `false` на обоих узлах после однократной миграции. | Оставьте миграции в процедуре выпуска и включайте флаг только на одном узле. |
+| `secret.key` и `recovery-code.key` нельзя сменить на месте. | Рассматривайте ротацию как миграцию данных с запланированным окном повторного запечатывания (re-sealing). |

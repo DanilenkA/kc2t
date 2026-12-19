@@ -1,13 +1,15 @@
 # Интеграция kc2t с AD DS, Keycloak и portalAWG3
 
+Русский | [English](PORTALAWG3-INTEGRATION.en.md)
+
 kc2t — самостоятельный продукт; это руководство описывает необязательную
 интеграцию с portalAWG3 и не ограничивает kc2t одним порталом.
 
 Руководство для администратора, который разворачивает связку, проверяет вход и
 откатывает изменения без чтения исходников. Базовая модель входа, роли,
 `acr.loa.map`, привязка Telegram и откат описаны в [IDP.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/IDP.md). Этот
-документ собирает порядок внедрения, границы компонентов, proxy/HA и чек-лист
-приёмки и ссылается на [IDP.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/IDP.md) вместо повтора тех же разделов.
+документ описывает порядок внедрения, границы компонентов, proxy/HA и
+ограничения и ссылается на [IDP.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/IDP.md) вместо повтора тех же разделов.
 
 Названия `kc2tTelegramId` и `acr=kc2t` относятся к этой связке. Значение
 `acr=kc2t` — пример для маппера Keycloak, а не универсальный стандарт для
@@ -67,21 +69,20 @@ portalAWG3 `https://kc.example.com/realms/<realm>`.
   `/forgot`, `kc2tctl reset-password --realm` и закрытие сессий. Это не список
   OIDC-issuer. Issuer портала остаётся
   `https://kc.example.com/realms/<realm>`.
-- Подтверждённая и проверенная схема — realm-wide `browserFlow=kc2t browser` в
-  каждом realm, где используется kc2t. Шаблон
+- Поддерживаемая схема — realm-wide `browserFlow=kc2t browser` в каждом realm,
+  где используется kc2t. Шаблон
   `deploy/keycloak/kc2t-realm.json.tmpl` задаёт `browserFlow: "kc2t browser"`;
-  client-level `authenticationFlowBindingOverrides` не требуются и в проверенной
-  схеме не используются. Все клиенты browser flow этого realm проходят flow
+  client-level `authenticationFlowBindingOverrides` не требуются и не
+  используются. Все клиенты browser flow этого realm проходят flow
   kc2t; клиенту, которому нужен stock flow Keycloak, нужен отдельный realm.
 - В flow `auth-cookie` и subflow `kc2t forms` находятся на одном уровне как
   `ALTERNATIVE`; внутри subflow `Username Password Form` и `kc2t-telegram` —
-  `REQUIRED`. Живая SSO cookie пропускает Telegram; `prompt=login` требует
+  `REQUIRED`. SSO-cookie Keycloak пропускает Telegram; `prompt=login` требует
   свежую аутентификацию. `prompt=login` — параметр конкретного authorization
   request, а не настройка realm или client attribute; cabinet kc2t добавляет его
-  к каждому запросу. OIDC-адаптер portalAWG3 (`AuthorizationURL` в
-  `internal/adapters/oidc/oidc.go`) добавляет только PKCE S256 и nonce и не
-  принуждает к `prompt=login` автоматически. Обещать fresh Telegram challenge на
-  каждый вход в портал нельзя. Отключать `auth-cookie` глобально нельзя.
+  к каждому запросу. OIDC-адаптер portalAWG3 добавляет только PKCE S256 и nonce и
+  не принуждает к `prompt=login` автоматически. Обещать fresh Telegram challenge
+  на каждый вход в портал нельзя. Отключать `auth-cookie` глобально нельзя.
 
 Клиент `portalawg3`:
 
@@ -114,7 +115,7 @@ Claims и мапперы:
   можно только осознанным решением администратора.
 - `amr` для интеграции не обязателен. Доказательство — доверенный `acr` из
   проверенного ID token: подпись, issuer, audience и nonce проверяет
-  `internal/adapters/oidc/oidc.go`; значение из query-строки или userinfo не
+  OIDC-адаптер portalAWG3; значение из query-строки или userinfo не
   принимается.
 - Роли портала идут только из `awg3porta_admin`, `awg3porta_operators`,
   `awg3porta_users`. Прочие группы каталога, включая группу администраторов
@@ -148,23 +149,21 @@ PORTAL_TELEGRAM_LINK_SOURCE=idp
 - `PORTAL_AUTH_MFA_MODE=auto` требует OIDC-провайдера и хотя бы один непустой
   список доверия; здесь это `PORTAL_OIDC_TRUSTED_ACR=kc2t`. Пустой или чужой
   `acr` оставляет локальный фактор обязательным (fail closed).
-- Проверка `validateTelegramLinkSource` в `internal/platform/config/auth.go`:
-  при `PORTAL_TELEGRAM_LINK_SOURCE=idp` включённый OIDC требует непустой
-  `PORTAL_OIDC_TELEGRAM_CLAIM`, а настроенный LDAP (`PORTAL_LDAP_URL`) требует
-  непустой `PORTAL_LDAP_TELEGRAM_ATTRIBUTE`. При заданном `PORTAL_LDAP_URL`
-  одного claim недостаточно: портал не стартует с ошибкой
-  `PORTAL_TELEGRAM_LINK_SOURCE=idp requires PORTAL_LDAP_TELEGRAM_ATTRIBUTE with
-  PORTAL_LDAP_URL`. Отдельной доработки кода portalAWG3 для связки не требуется:
-  нужные параметры есть в 1.5.0, а при заданном `PORTAL_LDAP_URL` достаточно
-  задать `PORTAL_LDAP_TELEGRAM_ATTRIBUTE=kc2tTelegramId`.
-- `UpsertIdentity` в `internal/store/users.go`: в транзакции ищет
-  `user_identities` по `provider` + `subject`; если привязки нет, ищет
-  пользователя по `lower(login)` (`login` из `preferred_username`); если не
-  нашёл, создаёт новый профиль. При `preferred_username=sAMAccountName`
-  повторный вход не создаёт второй профиль. Автоматического слияния произвольных
-  старых дублей нет: совпадения по email и слияния идентичностей
-  администратором не предусмотрено. Дубли разбираются в AD или маппере до
-  включения OIDC.
+- Проверка конфигурации при старте: при `PORTAL_TELEGRAM_LINK_SOURCE=idp`
+  включённый OIDC требует непустой `PORTAL_OIDC_TELEGRAM_CLAIM`, а настроенный
+  LDAP (`PORTAL_LDAP_URL`) требует непустой `PORTAL_LDAP_TELEGRAM_ATTRIBUTE`.
+  При заданном `PORTAL_LDAP_URL` одного claim недостаточно: портал не стартует
+  с ошибкой `PORTAL_TELEGRAM_LINK_SOURCE=idp requires PORTAL_LDAP_TELEGRAM_ATTRIBUTE with PORTAL_LDAP_URL`.
+  Отдельной доработки кода portalAWG3 для связки не
+  требуется: нужные параметры есть в 1.5.0, а при заданном `PORTAL_LDAP_URL`
+  достаточно задать `PORTAL_LDAP_TELEGRAM_ATTRIBUTE=kc2tTelegramId`.
+- `UpsertIdentity`: в транзакции ищет `user_identities` по `provider` +
+  `subject`; если привязки нет, ищет пользователя по `lower(login)` (`login` из
+  `preferred_username`); если не нашёл, создаёт новый профиль. При
+  `preferred_username=sAMAccountName` повторный вход не создаёт второй профиль.
+  Автоматического слияния произвольных старых дублей нет: совпадения по email и
+  слияния идентичностей администратором не предусмотрено. Дубли разбираются в AD
+  или маппере до включения OIDC.
 - Если `groups` не содержит `awg3porta_admin` или `awg3porta_operators`,
   действует роль `user`. Списки групп по `sub` — путь начальной настройки, а не
   замена группам AD.
@@ -204,13 +203,13 @@ AD DS — источник привязки Telegram и её отзыва. `kc2t
 2. AD DS: атрибут `kc2tTelegramId`, ролевые группы `awg3porta_*`, обязательная
    группа доступа к kc2t.
 3. Keycloak: клиенты `portalawg3` и `kc2t-cabinet`, мапперы, `acr.loa.map`,
-   realm-wide `browserFlow=kc2t browser` (подтверждённая схема, без
+   realm-wide `browserFlow=kc2t browser` (поддерживаемая схема, без
    client-level overrides) и `kc2t.forgot.url` в каждом realm.
 4. kc2t: realm и allowlist, доверенные proxy, flow, тема; проверить `/readyz` и
    discovery.
 5. portalAWG3: конфигурация из раздела 3; миграция портала отдельным шагом.
-6. Контрольный вход тестовой учёткой: claims, `acr`, привязка, роль.
-7. Переключить остальных пользователей после успешной контрольной проверки.
+6. Контрольный вход с рабочей учётной записью: claims, `acr`, привязка, роль.
+7. Переключить остальных пользователей после успешного контрольного входа.
 
 ## 5. Reset, recovery и кабинет
 
@@ -251,20 +250,20 @@ AD DS — источник привязки Telegram и её отзыва. `kc2t
 
 ## 6. Reverse proxy, Cloudflare Tunnel и доверенные proxy
 
-Проверенные пути развёртывания — Angie reverse proxy и Cloudflare Tunnel
+Поддерживаемые пути развёртывания — Angie reverse proxy и Cloudflare Tunnel
 (cloudflared). Оба работают с одним публичным hostname, одинаковым
 `KC2T_PUBLIC_URL` на нодах, realm-wide `browserFlow=kc2t browser` и атрибутом
 `kc2t.forgot.url` в каждом realm.
 
 | Путь | Как устроен | Статус |
 | --- | --- | --- |
-| Angie | `https://kc2t.example.com` → upstream оба узла `:8090` | подтверждён и проверен |
-| Cloudflare Tunnel | публичный `https://kc2t.example.com` → cloudflared на ноде → origin ноды | подтверждён и проверен |
+| Angie | `https://kc2t.example.com` → upstream оба узла `:8090` | поддерживается |
+| Cloudflare Tunnel | публичный `https://kc2t.example.com` → cloudflared на ноде → origin ноды | поддерживается |
 | direct origin | HTTP на адрес ноды `<node-ip>:8090` | диагностический origin-доступ |
-| Cloudflare → Angie | публичный hostname → Angie → узлы; только если такая цепочка настроена | условный вариант |
+| Cloudflare → Angie | публичный hostname → Angie → узлы; только если такая цепочка настроена | отдельная настройка |
 
-Cloudflare → Angie — условный вариант. Не заявляйте его подтверждённым, если
-цепочка не настроена.
+Cloudflare → Angie требует отдельной настройки цепочки; по умолчанию этот
+вариант не считается поддерживаемым.
 
 Пример модели:
 
@@ -343,50 +342,35 @@ Client IP:
   предусмотрен. `secret.key` и `recovery-code.key` хранятся с бэкапом БД и
   отдельно от носителя БД.
 
-## 8. Ограничения и чек-лист приёмки
+## 8. Ограничения
 
-Ограничения:
-
-- Руководство описывает нормативное поведение и порядок внедрения. Результаты
-  приёмки конкретного контура и подпись релиза в документе не заявляются.
 - `prompt=login` не добавляется OIDC-адаптером portalAWG3 автоматически: fresh
-  Telegram challenge на каждый вход в портал не гарантируется. Живая SSO-cookie
+  Telegram challenge на каждый вход в портал не гарантируется. SSO-cookie
   Keycloak пропускает Telegram, а при `{"kc2t":1}` портал требует локальный MFA
   из-за `acr=0`.
 - Профиль портала связывается только по совпадению `preferred_username` с
   логином без учёта регистра; автоматического слияния старых дублей нет.
 - Откат БД не автоматизирован; бинарь и flow восстанавливаются из backup, схема
   БД откатывается только отдельным решением администратора.
+- У kc2t нет отдельного публичного drain endpoint: `POST /admin/v1/drain` и
+  `POST /admin/v1/resume` (`kc2tctl drain` и `kc2tctl resume`) доступны только на private
+  listener, а состояние drain не сохраняется между перезапусками. `/readyz`
+  отвечает 503 при недоступности PostgreSQL и во время drain; в остальное время
+  отражает только доступность PostgreSQL. `/healthz` остаётся 200.
 
-- [ ] Fresh login с `prompt=login`: пароль → Telegram approve → `acr=kc2t`;
-      корректные `preferred_username`, `groups`, `kc2tTelegramId`.
-- [ ] Повторный SSO без нового Telegram challenge; отдельно проверено, что при
-      `{"kc2t":1}` портал требует локальный MFA из-за `acr=0`; `prompt=login`
-      снова требует свежую аутентификацию.
-- [ ] Reset в каждом realm: ссылка одноразовая, пароль AD изменён, logout
-      выполнен в том же realm, форма не раскрывает наличие пользователя.
-- [ ] Recovery: старый набор отозван после regeneration, новый код работает один
-      раз, lockout срабатывает после пяти ошибок.
-- [ ] Proxy/HA: Angie и Cloudflare Tunnel (cloudflared) обслуживают один
-      публичный hostname; spoofed headers от untrusted peer игнорируются, POST
-      не дублируется, rolling stop и передача lease не оставляют два poller,
-      обе ноды обслуживают кабинет.
-- [ ] Права и изоляция: admin, operator и user получают свои роли; realm-wide
-      `browserFlow=kc2t browser` и `kc2t.forgot.url` заданы; повторный запуск
-      конфигурации не даёт drift.
+## 9. Диагностика
 
 | Симптом | Первая проверка | Документ |
 | --- | --- | --- |
 | отсутствует Telegram link | `kc2tTelegramId` в AD и claim в ID token; события `telegram.link_cleared`, `telegram.link_invalid`, `telegram.link_conflict` в аудите | [IDP.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/IDP.md), [TROUBLESHOOTING.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/TROUBLESHOOTING.md) |
 | неверный `acr` | `acr.loa.map` клиента `portalawg3`, свежий вход или SSO, `acr` в ID token | [IDP.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/IDP.md), [TROUBLESHOOTING.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/TROUBLESHOOTING.md) |
-| чужая тема Keycloak ломает login | в теме нет `login-kc2t-wait.ftl`; fallback называет тему и `theme-merge.sh`; влить шаблоны kc2t или переключить realm на `kc2t`/`kc2t-v2` | документация kc2t: KEYCLOAK |
-| 502/504 через Angie | upstream-адреса нод и порт, bind `KC2T_HTTP_ADDR`, firewall для Angie и источника коннектора, timeouts | документация kc2t: REVERSE-PROXY |
+| чужая тема Keycloak ломает login | в теме нет `login-kc2t-wait.ftl`; fallback называет тему и `theme-merge.sh`; влить шаблоны kc2t или переключить realm на `kc2t`/`kc2t-v2` | [KEYCLOAK.md](KEYCLOAK.md) |
+| 502/504 через Angie | upstream-адреса нод и порт, bind `KC2T_HTTP_ADDR`, firewall для Angie и источника коннектора, timeouts | [REVERSE-PROXY.md](REVERSE-PROXY.md) |
 | портал не стартует из-за LDAP attribute | ошибка `PORTAL_TELEGRAM_LINK_SOURCE=idp requires ... LDAP_TELEGRAM_ATTRIBUTE`; задать атрибут или убрать `PORTAL_LDAP_URL` | [IDP.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/IDP.md), [TROUBLESHOOTING.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/TROUBLESHOOTING.md) |
 | дубли профиля | `preferred_username` в ID token равен `sAMAccountName`; `UpsertIdentity` ищет по `lower(login)`; старые дубли не сливаются автоматически | [IDP.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/IDP.md) |
-| запрос пришёл с неверным client IP | `KC2T_TRUSTED_PROXIES` содержит точный CIDR источника; Angie перезаписывает заголовки `$remote_addr`; untrusted peer даёт `RemoteAddr` | документация kc2t: REVERSE-PROXY |
+| запрос пришёл с неверным client IP | `KC2T_TRUSTED_PROXIES` содержит точный CIDR источника; Angie перезаписывает заголовки `$remote_addr`; untrusted peer даёт `RemoteAddr` | [REVERSE-PROXY.md](REVERSE-PROXY.md) |
 
 Связанные документы: [IDP.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/IDP.md), [INSTALL.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/INSTALL.md),
 [SECURITY.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/SECURITY.md), [TELEGRAM.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/TELEGRAM.md),
 [TROUBLESHOOTING.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/TROUBLESHOOTING.md), [UPGRADE.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/UPGRADE.md),
-[HA-TOPOLOGY.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/HA-TOPOLOGY.md), [HA-RUNBOOK.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/HA-RUNBOOK.md),
-[HA-ACCEPTANCE.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/HA-ACCEPTANCE.md).
+[HA-TOPOLOGY.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/HA-TOPOLOGY.md), [HA-RUNBOOK.md](https://github.com/DanilenkA/awg3-portal/blob/main/docs/HA-RUNBOOK.md).

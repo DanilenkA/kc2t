@@ -1,29 +1,31 @@
 # KEYCLOAK
 
-## The artifact
+Русский | [English](KEYCLOAK.en.md)
 
-`kc2t-provider.jar` contains the SPI, two login themes and their registration:
+## Артефакт
 
-| Part | Path inside the JAR |
+`kc2t-provider.jar` содержит SPI, две темы входа и их регистрацию:
+
+| Часть | Путь внутри JAR |
 | --- | --- |
-| SPI and provider | provider classes and `META-INF/services/org.keycloak.authentication.AuthenticatorFactory` |
-| Theme `kc2t` | `theme/kc2t/login/` |
-| Theme `kc2t-v2` | `theme/kc2t-v2/login/` |
-| Theme registration | `META-INF/keycloak-themes.json` |
+| SPI и провайдер | классы провайдера и `META-INF/services/org.keycloak.authentication.AuthenticatorFactory` |
+| Тема `kc2t` | `theme/kc2t/login/` |
+| Тема `kc2t-v2` | `theme/kc2t-v2/login/` |
+| Регистрация тем | `META-INF/keycloak-themes.json` |
 
-The provider package namespace is an implementation detail; install the JAR as a
-single artifact and do not copy individual classes.
+Пространство имён пакетов провайдера — деталь реализации; устанавливайте JAR одним
+артефактом и не копируйте отдельные классы.
 
-The classic theme has its own copies of `login.ftl` and `template.ftl` from the
-base theme. `login.ftl` replaces the Keycloak reset link with the public
-`/forgot?realm=<realm>`. The JAR is independent of the installation domain and
-contains no build-time forgot URL: the template reads the realm attribute
-`kc2t.forgot.url` on every render. Set it in each realm to the absolute public
-forgot page URL, for example `https://<public-host>/forgot`.
+Классическая тема содержит собственные копии `login.ftl` и `template.ftl` из
+базовой темы. `login.ftl` заменяет ссылку сброса Keycloak на публичную
+`/forgot?realm=<realm>`. JAR не зависит от домена установки и не содержит
+заданного при сборке URL восстановления: шаблон читает атрибут realm
+`kc2t.forgot.url` при каждом рендере. Задайте его в каждом realm как абсолютный
+публичный URL страницы восстановления, например `https://<public-host>/forgot`.
 
-In the Keycloak Admin Console the setting is in the Realm settings →
-Attributes tab. Through the Admin API, update the realm representation while
-keeping its other attributes:
+В Keycloak Admin Console параметр находится в Realm settings →
+Attributes. Через Admin API обновите представление realm, сохранив остальные
+атрибуты:
 
 ```bash
 # TOKEN is an admin access token for the master realm.
@@ -35,37 +37,33 @@ curl -sS -H "Authorization: Bearer $TOKEN" \
     https://<keycloak-host>/admin/realms/<realm>
 ```
 
-The attribute takes effect on the next page render; no JAR rebuild, no
-`kc.sh build` and no restart are required. When the attribute is missing or
-blank the forgot link is not rendered: the JAR never falls back to `example.com`
-or to Keycloak's own reset-credentials action, which cannot work against the
-read-only LDAP profile.
+Атрибут вступает в силу при следующем рендере страницы; пересборка JAR,
+`kc.sh build` и перезапуск не требуются. Если атрибут отсутствует или пуст,
+ссылка восстановления не отображается: JAR никогда не подставляет `example.com`
+и не переходит к собственному действию сброса учётных данных Keycloak, которое
+не работает с read-only профилем LDAP.
 
-`kc2t.forgot.url` and the service's `KC2T_PUBLIC_URL` must name the same
-external hostname: `KC2T_PUBLIC_URL` is the origin of the reset and cabinet
-links (`https://<public-host>`), while `kc2t.forgot.url` is the login-page link
-to that service (`https://<public-host>/forgot`).
+`kc2t.forgot.url` и `KC2T_PUBLIC_URL` сервиса должны указывать на один и тот же
+внешний hostname: `KC2T_PUBLIC_URL` — origin ссылок сброса и ссылок кабинета
+(`https://<public-host>`), а `kc2t.forgot.url` — ссылка со страницы входа на
+этот сервис (`https://<public-host>/forgot`).
 
-`template.ftl` drops the `authChecker` imports. Keycloak's session timers
-navigate to `login-actions/restart` when the SSO cookie appears, which on the
-waiting page happens right after the confirmation. The wait page is a plain form,
-not a timer.
+`template.ftl` убирает импорты `authChecker`. Таймеры сессии Keycloak переходят
+на `login-actions/restart`, когда появляется SSO-cookie; на странице ожидания
+это происходит сразу после подтверждения. Страница ожидания — обычная форма,
+а не таймер.
 
-`theme-resources.ftl` is a copy of the base file. Keycloak 26.6.x does not ship
-it while `template.ftl` imports it. Without the copy the login page answers 500
-with `TemplateNotFoundException`. On 26.6.x the `themeResources` object is never
-set, so the macros are not called and the fallbacks render. On 26.7 and later the
-local copy shadows the identical base file.
+`theme-resources.ftl` — копия базового файла. Keycloak 26.6.x не поставляет его,
+хотя `template.ftl` его импортирует. Без копии страница входа отвечает 500 с
+`TemplateNotFoundException`. На 26.6.x объект `themeResources` никогда не
+задаётся, поэтому макросы не вызываются и рендерятся резервные варианты. В 26.7
+и новее локальная копия перекрывает идентичный базовый файл.
 
-## Install and build
+## Установка
 
-```bash
-make provider
-make provider KEYCLOAK_PRIMARY_VERSION=26.6.4
-make matrix                       # build plus Testcontainers on all versions
-```
-
-On the node:
+Готовый `kc2t-provider.jar` лежит в релизном бандле. Установите его в
+`/opt/keycloak/providers/` на каждом узле Keycloak, выполните `kc.sh build`,
+перезапустите Keycloak и проверьте discovery:
 
 ```bash
 install -o keycloak -g keycloak -m 0644 \
@@ -75,16 +73,17 @@ systemctl restart keycloak
 curl -fsS http://127.0.0.1:8080/realms/master/.well-known/openid-configuration
 ```
 
-`kc.sh build` re-augments the distribution. A theme or provider change is picked
-up only by a restart. Run the build on each Keycloak node when the JAR changes.
+`kc.sh build` заново собирает дистрибутив (re-augment). Изменение темы или
+провайдера подхватывается только после перезапуска. Выполняйте сборку на каждом
+узле Keycloak, когда JAR меняется.
 
-## Provider token
+## Токен провайдера
 
-The provider reads the token from `service_token_file` in the execution config.
-The file lives at `/etc/keycloak/kc2t-provider-token`, mode 0640
-`keycloak:keycloak`, because Keycloak cannot enter `/etc/kc2t` (0750
-`root:kc2t`). The service reads the same value from `/etc/kc2t/service-token` and
-compares it.
+Провайдер читает токен из `service_token_file` в конфигурации execution.
+Файл расположен по пути `/etc/keycloak/kc2t-provider-token`, права 0640,
+владелец `keycloak:keycloak`, потому что Keycloak не может войти в `/etc/kc2t`
+(0750 `root:kc2t`). Сервис читает то же значение из `/etc/kc2t/service-token`
+и сравнивает его.
 
 ```bash
 tr -d '\n' </etc/kc2t/service-token | sha256sum
@@ -92,27 +91,27 @@ tr -d '\n' </etc/keycloak/kc2t-provider-token | sha256sum
 sudo -u keycloak test -r /etc/keycloak/kc2t-provider-token && echo readable
 ```
 
-A mismatch, an unreadable file or a wrong owner produces
-`The confirmation service is unavailable` on the login page and
-`Kc2tException: service token file is unreadable` in `keycloak.log`.
+Несовпадение, нечитаемый файл или неверный владелец приводят к
+`The confirmation service is unavailable` на странице входа и
+`Kc2tException: service token file is unreadable` в `keycloak.log`.
 
-## The flow
+## Flow
 
-| Step | Requirement | Note |
+| Шаг | Требование | Примечание |
 | --- | --- | --- |
-| `auth-cookie` | alternative | a live SSO cookie wins and skips the form; `prompt=login` forces the full flow |
-| `kc2t forms` (subflow) | alternative | required forms next to an alternative cookie disable SSO |
-| Username Password Form | required | inside `kc2t forms` |
-| `kc2t-telegram` | required with config `kc2t-spi` | inside `kc2t forms`; creates the challenge, polls, consumes |
+| `auth-cookie` | alternative | активная SSO-cookie выигрывает и пропускает форму; `prompt=login` принудительно запускает полный flow |
+| `kc2t forms` (subflow) | alternative | обязательные формы рядом с alternative-cookie отключают SSO |
+| Username Password Form | required | внутри `kc2t forms` |
+| `kc2t-telegram` | required с конфигурацией `kc2t-spi` | внутри `kc2t forms`; создаёт challenge, опрашивает состояние, потребляет |
 
-The top-level `auth-cookie` and `kc2t forms` are both `ALTERNATIVE`. Inside
-`kc2t forms`, the password form and `kc2t-telegram` are both `REQUIRED`.
+Верхнеуровневые `auth-cookie` и `kc2t forms` имеют тип `ALTERNATIVE`. Внутри
+`kc2t forms` форма пароля и `kc2t-telegram` обе имеют тип `REQUIRED`.
 
-`kc2t-spi` values:
+Значения `kc2t-spi`:
 
-| Key | Value |
+| Ключ | Значение |
 | --- | --- |
-| `service_url` | `http://127.0.0.1:8080` for single-node loopback; `http://127.0.0.1:8090` for the two-node layout in [docs/REVERSE-PROXY.md](REVERSE-PROXY.md#spi-service_url-and-two-keycloak-nodes) |
+| `service_url` | `http://127.0.0.1:8080` для single-node loopback; `http://127.0.0.1:8090` для схемы из двух узлов в [docs/REVERSE-PROXY.md](REVERSE-PROXY.md#spi-service_url-и-два-узла-keycloak) |
 | `service_token_file` | `/etc/keycloak/kc2t-provider-token` |
 | `challenge_ttl_seconds` | `120` |
 | `poll_interval_ms` | `2000` |
@@ -120,105 +119,104 @@ The top-level `auth-cookie` and `kc2t forms` are both `ALTERNATIVE`. Inside
 | `connect_timeout_ms` / `read_timeout_ms` | `2000` / `3000` |
 | `bot_url` | `https://t.me/<bot>` |
 
-The manual console steps are in [docs/INSTALL.md](INSTALL.md#5-realm).
+Ручные шаги в консоли описаны в [docs/INSTALL.md](INSTALL.md#5-realm).
 
-### Realm-wide browser flow
+### Browser flow на уровне realm
 
-The confirmed and tested deployment scheme sets the realm-wide browser flow to
-`kc2t browser` in every realm that uses kc2t:
+Поддерживаемая схема развёртывания задаёт browser flow уровня realm
+`browserFlow=kc2t browser` в каждом realm, использующем kc2t:
 
 `Realm settings → Authentication → Browser flow` → `kc2t browser`.
 
-The reference template `deploy/keycloak/kc2t-realm.json.tmpl` sets
-`"browserFlow": "kc2t browser"`. No client-level
-`authenticationFlowBindingOverrides` are required, and the verified deployment
-does not use them. Because the flow is realm-wide, every browser-flow client in
-that realm uses the kc2t flow; a client that must keep the stock Keycloak flow
-belongs in a separate realm.
+Эталонный шаблон `deploy/keycloak/kc2t-realm.json.tmpl` задаёт
+`"browserFlow": "kc2t browser"`. Client-level
+`authenticationFlowBindingOverrides` не требуются, и поддерживаемая схема их не
+использует. Поскольку flow задан на уровне realm, все клиенты с browser flow в
+этом realm используют flow kc2t; клиент, которому нужен штатный flow Keycloak,
+выносится в отдельный realm.
 
-The flow applies to `prompt=login` requests as well.
+Flow применяется и к запросам с `prompt=login`.
 
 ## prompt=login
 
-The cabinet adds `prompt=login` to every authorization request. That prevents a
-surviving Keycloak SSO cookie from completing a login without the Telegram step.
-If the provider still reports `already_logged_in`, the cabinet logs out through
-the provider and restarts the login once. A second refusal ends on the restart
-page.
+Кабинет добавляет `prompt=login` к каждому authorization request. Это не
+позволяет сохранившейся SSO-cookie Keycloak завершить вход без шага Telegram.
+Если провайдер всё же возвращает `already_logged_in`, кабинет выполняет logout
+через провайдера и один раз перезапускает вход. При повторном отказе
+пользователь попадает на страницу перезапуска.
 
-The parameter is per request, not a realm setting: a client attribute cannot
-enforce it. The install check renders the login page with `prompt=login` and
-asserts the theme and the forgot link when `kc2t.forgot.url` is set.
+Параметр передаётся в каждом authorization request, поэтому SSO-cookie не
+обходит Telegram; при повторном `already_logged_in` кабинет делает logout и один
+раз перезапускает вход. Параметр действует на уровне запроса, а не realm:
+атрибут клиента не может его обеспечить. Для практической проверки откройте
+страницу входа с `prompt=login` и убедитесь, что отображаются тема kc2t и
+ссылка восстановления при заданном `kc2t.forgot.url`.
 
-## Multi-realm operation
+## Работа с несколькими realm
 
-- `KC2T_REALM` names the default realm. `KC2T_ALLOWED_REALMS` lists additional
-  realms accepted by `/forgot?realm=<realm>`, the theme forgot link and
-  `kc2tctl reset-password --realm <realm>`; the default realm is always
-  allowed.
-- The forgot link passes the realm: `<kc2t.forgot.url>?realm=<realm>`. One
-  Keycloak can serve several realms; each realm that uses `kc2t` or `kc2t-v2`
-  sets its own `kc2t.forgot.url` attribute, and each reset lands in the realm
-  the login page belongs to.
-- Logout after a reset goes to the realm that owns the reset. Give every realm
-  in `KC2T_ALLOWED_REALMS` a `kc2t-admin` client with a service account and the
-  realm roles `view-users`, `query-users` and `manage-users`; without it the
-  reset cannot close sessions in that realm.
-- `kc2t-cabinet` and its redirect URIs exist in the realm whose cabinet is
-  used. A realm not listed in `KC2T_ALLOWED_REALMS` is refused by `/forgot` and
-  `kc2tctl` and creates no row.
-- The realm's login theme is selected per realm between `kc2t` (classic) and
-  `kc2t-v2` (`keycloak.v2`); both ship in the JAR.
+- `KC2T_REALM` задаёт realm по умолчанию. `KC2T_ALLOWED_REALMS` перечисляет
+  дополнительные realm, принимаемые `/forgot?realm=<realm>`, ссылкой
+  восстановления в теме и `kc2tctl reset-password --realm <realm>`; realm по
+  умолчанию разрешён всегда.
+- Ссылка восстановления передаёт realm: `<kc2t.forgot.url>?realm=<realm>`. Один
+  Keycloak может обслуживать несколько realm; каждый realm, использующий `kc2t`
+  или `kc2t-v2`, задаёт свой атрибут `kc2t.forgot.url`, и каждый сброс попадает
+  в тот realm, к которому относится страница входа.
+- Logout после сброса выполняется в realm, которому принадлежит сброс. Каждому
+  realm из `KC2T_ALLOWED_REALMS` нужен клиент `kc2t-admin` с service account и
+  realm-ролями `view-users`, `query-users` и `manage-users`; без него сброс не
+  может закрыть сессии в этом realm.
+- `kc2t-cabinet` и его redirect URI существуют в том realm, чей кабинет
+  используется. Realm, не указанный в `KC2T_ALLOWED_REALMS`, отклоняется
+  `/forgot` и `kc2tctl` и не создаёт запись.
+- Тема входа выбирается для каждого realm между `kc2t` (classic) и `kc2t-v2`
+  (`keycloak.v2`); обе входят в JAR.
 
-## Theme
+## Тема
 
-Two login themes ship in the JAR:
+В JAR входят две темы входа:
 
-| Theme | Parent | Use |
+| Тема | Родитель | Использование |
 | --- | --- | --- |
-| `kc2t` | `keycloak` (classic) | older installations and the manual console steps |
-| `kc2t-v2` | `keycloak.v2` (PatternFly) | Keycloak 26.x installations that use the current login theme |
+| `kc2t` | `keycloak` (classic) | старые установки и ручные шаги в консоли |
+| `kc2t-v2` | `keycloak.v2` (PatternFly) | установки Keycloak 26.x с текущей темой входа |
 
-Both register in `META-INF/keycloak-themes.json` and carry the same pages:
+Обе регистрируются в `META-INF/keycloak-themes.json` и содержат одинаковые
+страницы:
 
-| Page | Template |
+| Страница | Шаблон |
 | --- | --- |
-| Login with the forgot link | `login.ftl` (classic) or the parent's `login.ftl` plus `field.ftl` (v2) |
-| Waiting and confirmation | `login-kc2t-wait.ftl` |
-| Rate limited | `login-kc2t-rate-limited.ftl` |
-| Recovery code | `login-kc2t-recovery.ftl` |
-| Access denied, bot not configured, error | `login-kc2t-access-denied.ftl`, `login-kc2t-not-configured.ftl`, `login-kc2t-error.ftl` |
+| Вход со ссылкой восстановления | `login.ftl` (classic) или `login.ftl` родительской темы плюс `field.ftl` (v2) |
+| Ожидание и подтверждение | `login-kc2t-wait.ftl` |
+| Превышен лимит частоты | `login-kc2t-rate-limited.ftl` |
+| Код восстановления | `login-kc2t-recovery.ftl` |
+| Доступ запрещён, бот не настроен, ошибка | `login-kc2t-access-denied.ftl`, `login-kc2t-not-configured.ftl`, `login-kc2t-error.ftl` |
 
-`field.ftl` in `kc2t-v2` is a copy of the 26.6.4 file from `keycloak.v2` with one
-change: the "forgot password" link opens the kc2t page instead of Keycloak's own
-reset action, which cannot work against the read-only LDAP profile. It reads
-the realm attribute `kc2t.forgot.url` at render time and omits the link when
-the attribute is missing. The copy is identical for 26.6.4 through 26.8.2; the
-matrix build proves it renders on each version. `scripts/theme-check.sh` keeps
-the shared files of the two themes byte-identical and runs in `make verify-fast`.
+`field.ftl` в `kc2t-v2` — копия файла 26.6.4 из `keycloak.v2` с одним
+изменением: ссылка «forgot password» открывает страницу kc2t вместо
+собственного действия сброса Keycloak, которое не работает с read-only профилем
+LDAP. Шаблон читает атрибут realm `kc2t.forgot.url` во время рендера и опускает
+ссылку, если атрибут отсутствует. Копия одинакова для 26.6.4–26.8.2.
 
-Locales: `ru`, `en` (`theme.properties`, `messages_ru.properties`,
-`messages_en.properties`). The realm enables localisation with the same locales
-and `ru` as default.
+Локали: `ru`, `en` (`theme.properties`, `messages_ru.properties`,
+`messages_en.properties`). Realm включает локализацию с теми же локалями
+и `ru` по умолчанию.
 
-The bundle verifier extracts the theme files from the JAR and checks that both
-login templates read the realm attribute `kc2t.forgot.url`, and that the JAR
-contains no `example.com`, no concrete installation domain and no build-time
-`kc2tForgotUrl` property.
+JAR не содержит домена по умолчанию: оба шаблона входа читают атрибут realm
+`kc2t.forgot.url` во время рендера.
 
-### An existing branding theme
+### Существующая брендированная тема
 
-A realm renders one login theme. If that theme is a branding theme that predates
-the provider, the Telegram step has no `login-kc2t-wait.ftl` and would fail after
-the password form. Two ways out:
+Realm рендерит одну тему входа. Если эта тема — брендированная тема, созданная
+до появления провайдера, в ней нет `login-kc2t-wait.ftl` для шага Telegram, и
+вход завершится ошибкой после формы пароля. Два варианта решения:
 
-1. Point the realm at `kc2t` or `kc2t-v2` and copy the branding resources into
-   it.
-2. Add the kc2t pages to the branding theme with `scripts/theme-merge.sh`.
+1. Переключить realm на `kc2t` или `kc2t-v2` и скопировать ресурсы брендирования
+   в неё.
+2. Добавить страницы kc2t в брендированную тему с помощью `scripts/theme-merge.sh`.
 
-An unpacked release bundle has no `provider/src` directory and no `Makefile`.
-Extract the template sources from the provider JAR and call the bundled script
-directly:
+Распакуйте исходные шаблоны из provider JAR и вызовите скрипт из бандла
+напрямую:
 
 ```bash
 work="$(mktemp -d)"
@@ -229,69 +227,56 @@ scripts/theme-merge.sh \
   --replace-login
 ```
 
-For the classic theme use `theme/kc2t/login/*` and `login.ftl` instead of
-`field.ftl`. The script adds the kc2t templates, styles, scripts and the missing
-message keys; it does not touch the branding theme's own `template.ftl`,
-`theme.properties` or branded login page. `--replace-login` installs `field.ftl`
-(v2) or `login.ftl` (classic) as well, so the forgot link points at kc2t when
-the realm attribute `kc2t.forgot.url` is set. A repeated run reports the files
-already in place. After the merge run `kc.sh build` and restart Keycloak so the
-theme cache sees the files. In a source checkout the same script is available
-through `make theme-merge SOURCE=... TARGET=... MERGE_FLAGS=--replace-login`.
+Для классической темы используйте `theme/kc2t/login/*` и `login.ftl` вместо
+`field.ftl`. Скрипт добавляет шаблоны, стили, скрипты kc2t и недостающие ключи
+сообщений; он не трогает собственные `template.ftl`, `theme.properties` и
+брендированную страницу входа темы. `--replace-login` также устанавливает
+`field.ftl` (v2) или `login.ftl` (classic), чтобы ссылка восстановления вела на
+kc2t при заданном атрибуте realm `kc2t.forgot.url`. Повторный запуск сообщает о
+файлах, которые уже на месте. После слияния выполните `kc.sh build` и
+перезапустите Keycloak, чтобы кеш тем увидел файлы.
 
-If a realm still uses a theme without the kc2t pages, the provider does not
-answer 500 in the middle of the flow. It renders a self-contained fallback page:
-the waiting page keeps polling and the recovery form still works, and the page
-names the theme and `scripts/theme-merge.sh` as the fix. Fallback responses carry
+Если realm всё ещё использует тему без страниц kc2t, провайдер не отвечает 500
+посреди flow. Он рендерит самодостаточную резервную страницу: страница ожидания
+продолжает опрос, форма кода восстановления работает, а страница называет тему и
+`scripts/theme-merge.sh` как способ исправления. Резервные ответы несут
 `Cache-Control: no-store`.
 
-## Reverse proxy and HA
+## Обратный прокси и HA
 
-For a proxied Keycloak, use `KC_PROXY_HEADERS=xforwarded`, restrict
-`KC_PROXY_TRUSTED_ADDRESSES` to the controlled proxies and set `KC_HOSTNAME`
-explicitly. Forwarded headers from other sources are spoofable. This Keycloak
-configuration is separate from `KC2T_TRUSTED_PROXIES`, which protects kc2t audit
-IPs and rate limits. The listener, Angie and Cloudflared contract is in
+Для Keycloak за прокси используйте `KC_PROXY_HEADERS=xforwarded`, ограничьте
+`KC_PROXY_TRUSTED_ADDRESSES` контролируемыми прокси и явно задайте
+`KC_HOSTNAME`. Forwarded-заголовки из других источников можно подделать. Эта
+конфигурация Keycloak отделена от `KC2T_TRUSTED_PROXIES`, которая защищает IP
+аудита kc2t и лимиты частоты. Контракт слушателя, Angie и Cloudflared описан в
 [docs/REVERSE-PROXY.md](REVERSE-PROXY.md).
 
-Keycloak active/active uses Infinispan/JGroups and the shared Keycloak database;
-`JDBC_PING` can provide discovery. kc2t HTTP active/active instead relies on its
-shared `secret.key`, sealed cookies and PostgreSQL state. The two session types
-are not interchangeable. A live Keycloak SSO cookie can skip a new Telegram
-challenge, while `prompt=login` requires one. The confirmed and tested scheme
-sets `browserFlow=kc2t browser` realm-wide in the realm.
+Keycloak active/active использует Infinispan/JGroups и общую базу данных
+Keycloak; `JDBC_PING` может обеспечивать discovery. kc2t HTTP active/active,
+напротив, опирается на общий `secret.key`, sealed cookies и состояние в
+PostgreSQL. Два типа сессий не взаимозаменяемы. Активная SSO-cookie Keycloak
+может пропустить новый Telegram challenge, тогда как `prompt=login` требует его.
+Поддерживаемая схема развёртывания задаёт `browserFlow=kc2t browser` на уровне
+realm.
 
-## Version matrix
+## Поддерживаемые версии Keycloak
 
-| Keycloak | Result | Notes |
+| Keycloak | Статус | Примечания |
 | --- | --- | --- |
-| 26.6.4 | supported | the classic theme carries its own `theme-resources.ftl`; `kc2t-v2` needs none |
-| 26.7.5 | supported | |
-| 26.8.1 | supported | primary build version |
-| 26.8.2 | supported | |
+| 26.6.4 | поддерживается | классическая тема несёт собственный `theme-resources.ftl`; `kc2t-v2` он не нужен |
+| 26.7.5 | поддерживается | |
+| 26.8.1 | поддерживается | основная версия сборки |
+| 26.8.2 | поддерживается | |
 
-`make matrix` runs the same provider sources and the same integration test
-against each image: 62 unit tests and 22 integration tests per version. The
-integration test covers both themes with and without the `kc2t.forgot.url`
-realm attribute, changing the attribute at runtime through the Admin API, a
-realm whose theme has no kc2t pages, and the SSO cookie on a second authorize.
-A version that fails the test is listed as unsupported; it is not documented as
-"should work".
+## Обновление Keycloak
 
-## Upgrading Keycloak
+1. Проверьте целевую версию в таблице поддерживаемых версий.
+2. Установите `kc2t-provider.jar` из соответствующего релизного бандла в
+   `/opt/keycloak/providers/`.
+3. Выполните `kc.sh build`.
+4. Перезапустите узлы Keycloak по одному.
+5. Откройте страницы входа, восстановления и ожидания и проверьте
+   `kc2t.forgot.url` в каждом realm.
 
-1. Compare `theme/kc2t/login/login.ftl` and `template.ftl` with the base theme of
-   the new version. Apply the upstream changes to the copies.
-2. Compare `theme/kc2t-v2/login/field.ftl` with `keycloak.v2/login/field.ftl`;
-   copy the new upstream file and reapply the one-line forgot link change.
-   `scripts/theme-check.sh` fails if the link is lost.
-3. Rebuild the JAR: `make provider KEYCLOAK_PRIMARY_VERSION=<new>`.
-4. Run `make matrix` to confirm the old versions still pass and the new one is
-   covered.
-5. Install the JAR, run `kc.sh build`, restart one node at a time.
-6. Open the login page, the forgot link and the waiting page; set
-   `kc2t.forgot.url` in each realm if it was not configured yet, and log in
-   once on `kc2t` and on `kc2t-v2`.
-
-A Keycloak upgrade outside the matrix is unverified. The provider refuses to
-guess: the test either covers the version or the documentation says it does not.
+Для версии вне поддерживаемого списка поддержка не заявлена; обновление на такую
+версию не покрывается.
