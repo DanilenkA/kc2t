@@ -6,6 +6,8 @@
 
 Two nodes (`<node-a>`, `<node-b>`) run the same Keycloak distribution, the same kc2t binary and the same systemd unit. PostgreSQL is a shared database (for example Patroni with one write node). A reverse proxy or Cloudflare Tunnel publishes the single public hostname. Angie reverse proxy and a Cloudflare Tunnel (`cloudflared`) are supported on one public hostname, with realm-wide `browserFlow=kc2t browser`. The service is stateless apart from PostgreSQL and the shared keys; only the background role is exclusive.
 
+When `KC2T_SMTP_ADDR` is set, each node listens on plain TCP port 25 on its own internal address for the closed contour. Bind the node address explicitly (`<node-ip>:25`), not `0.0.0.0:25`, when a local MTA already owns `127.0.0.1:25`. Equipment uses one stable internal TCP VIP/NLB or DNS endpoint forwarding port 25 to both node addresses; the VIP, health check and DNS are infrastructure responsibilities. The SMTP listener is never an HTTP proxy upstream or a tunnel origin, and access is restricted by the bind address and host firewall. The shipped systemd unit grants `CAP_NET_BIND_SERVICE`; a custom unit must add `AmbientCapabilities=CAP_NET_BIND_SERVICE` and `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`.
+
 ## Reverse proxy and HTTP HA
 
 Both HTTP nodes are active. Sealed cabinet cookies work on either node because both read the same `secret.key`; challenges, audit and lease state are stored in PostgreSQL. Keep `KC2T_PUBLIC_URL` identical on both nodes, with the same single hostname in Angie and cloudflared. The realm attribute `kc2t.forgot.url` in every realm must use that same external hostname; changing the public hostname updates `KC2T_PUBLIC_URL` on both nodes and the attribute in each realm, without rebuilding the provider JAR.
@@ -28,7 +30,7 @@ Keycloak HA is a separate concern: Infinispan/JGroups and the shared Keycloak da
 
 ## Schema and migrations
 
-Schema version 5 adds `leases`. Migrations are additive: an older binary keeps serving on a newer schema and logs a warning only when the schema is behind the binary.
+Schema version 6 adds `email_messages`; version 5 added `leases`. Migrations are additive: an older binary keeps serving on a newer schema and logs a warning only when the schema is behind the binary.
 
 - A migration is a one-shot operation run on one node before the new binary serves.
 - In the two-node form keep `KC2T_DB_MIGRATE_ON_START=false` on both nodes. For the release procedure set the flag to `true` on one node only, restart `kc2t`, confirm `database migrations applied`, set it back to `false` and restart. The second node never migrates on start.
@@ -37,7 +39,7 @@ Schema version 5 adds `leases`. Migrations are additive: an older binary keeps s
 
 ## The background role
 
-`telegram-poller` is a row in `leases`. The holder long-polls Telegram, delivers queued messages and runs the retention sweep. Every replica reports its own `kc2t_lease_owner` value.
+`telegram-poller` is a row in `leases`. The holder long-polls Telegram, delivers queued messages, runs the retention sweep and, when `KC2T_SMTP_ADDR` is set, runs the SMTP email delivery worker for `email_messages`. Every replica reports its own `kc2t_lease_owner` value.
 
 ```bash
 /opt/kc2t/kc2tctl lease telegram-poller
@@ -73,6 +75,20 @@ A graceful stop releases the role at once (a hand-over takes less than a second)
 
 A restart of the holder moves the role to the other node and back. Challenges survive because their rows are stored in PostgreSQL.
 
+## SMTP notification queue
+
+The optional SMTP gateway writes one `email_messages` row per envelope recipient and replies `250` only after the transaction commits. Every row carries the UPN, username, Telegram id, envelope sender, From/To headers, subject, plain text body, source IP, received time, status (`queued`/`sent`/`failed`), attempts, next attempt, last error and sent time.
+
+- **AUTH.** Optional shared `KC2T_SMTP_AUTH_USERNAME` with `KC2T_SMTP_AUTH_PASSWORD` or `KC2T_SMTP_AUTH_PASSWORD_FILE` enables `AUTH PLAIN LOGIN` for one shared system account on plain port 25; both empty keeps AUTH off and unadvertised. Set the same credentials on both nodes. With AUTH enabled, `MAIL FROM` answers `530 5.7.0 Authentication required` before authentication and `535 5.7.8 Authentication failed` for wrong credentials; `RSET` keeps the session authenticated, `QUIT` or a new connection resets it. The password is compared in constant time and never logged or returned in an SMTP reply.
+- **Claim and retry.** The worker selects queued rows with `attempts < 3` and `next_at <= now`. Moving `next_at` to `now + 1 minute` is the claim; two competing workers get one winner. A failed send increments attempts and schedules the next attempt after 5, 15 or 45 seconds; after the third failed attempt the status becomes `failed`. A Telegram `403` also records `blocked_at` on the chat.
+- **Delivery.** The text goes through the existing bot `SendText` as plain text without a keyboard or parse mode. There is no second `getUpdates` consumer and no reply path. On success the row becomes `sent` and its text body is cleared; the metadata remains for the retention window.
+- **Retention.** The sweep removes `email_messages` rows with `received_at` older than 30 days (default; not configurable separately). The queues of the other tables keep their own windows.
+- **HA.** Both nodes may accept SMTP connections when `KC2T_SMTP_ADDR` is set on both; each binds its own node address on port 25. Put one internal TCP VIP/NLB or load balancer in front of both nodes for equipment that supports only one SMTP server address, with an internal DNS name for the VIP. Do not use the HTTP reverse proxy or Cloudflare Tunnel. A DNS round-robin without a health-checked TCP VIP is only a fallback because old devices may cache one address. The email worker runs under the `telegram-poller` lease together with long polling and retention; the PostgreSQL `next_at` claim keeps one send per row if two workers ever overlap. Queued rows stay in PostgreSQL across a lease move or restart.
+- **Graceful stop.** On SIGTERM/SIGINT the process stops accepting new SMTP connections, lets active sessions finish up to `KC2T_SHUTDOWN_TIMEOUT` (15 seconds by default) and force-closes on timeout. Rows already committed remain queued for the next lease holder.
+- **Limits.** Message size 1 MiB, 10 recipients per message, 16 concurrent sessions, 5-minute read timeout, 30-second write timeout. These are protocol limits of the listener, not content filters.
+- **Observability.** Audit actions `email.received`, `email.delivered`, `email.failed` and `email.rejected` carry metadata and the source IP only, never the body or a token. Metrics are `kc2t_email_received_total`, `kc2t_email_rejected_total{reason}` and `kc2t_email_delivery_attempts_total{result}`.
+- **Disabling.** An empty `KC2T_SMTP_ADDR` leaves the listener and worker off and the rest of the service unchanged.
+
 ## Backups
 
 | What | How | Restore |
@@ -94,6 +110,7 @@ Back up the two keys with the database, in the same schedule. Store them apart f
 | Admin API token | new value in `/etc/kc2t/admin-token`, restart `kc2t` | `kc2tctl` on that node uses the same file |
 | Cabinet/client secret | rotate in Keycloak, update the file, restart `kc2t` | open cabinet sessions survive; the next token refresh uses the new secret |
 | AD bind password | change in AD, write `/etc/kc2t/ad-bind-password`, restart | a wrong value makes all AD operations fail closed |
+| SMTP AUTH password | write the new value or file with the same shared credentials on both nodes, restart both | existing SMTP sessions keep their authentication until `QUIT`; new sessions need the new password; the login and password are compared in constant time and never logged |
 | Master key, recovery-code key | not rotatable in place | rotating invalidates every sealed value or code; treat as a migration |
 
 Rotate the Keycloak `kc2t-admin` secret per realm when the client is recreated or the secret is exposed; update `/etc/kc2t/keycloak-client-secret` and restart `kc2t`. The full procedure with commands is in [deploy/RUNBOOK.md](../deploy/RUNBOOK.en.md).

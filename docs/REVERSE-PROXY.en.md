@@ -37,6 +37,10 @@ The bind variants:
 
 `KC2T_PUBLIC_URL` is required at start. It must be an absolute HTTPS URL without query or fragment; a trailing slash is normalized. A missing or invalid value stops the service with an error naming `KC2T_PUBLIC_URL`. It is never inferred from the request.
 
+## SMTP endpoint and two nodes
+
+SMTP is not an HTTP vhost. `KC2T_SMTP_ADDR` binds a plain TCP listener per node; do not proxy it through Angie's HTTP vhosts or the Cloudflare Tunnel. In a two-node installation bind each node's internal address on port 25 (`<node-a-ip>:25`, `<node-b-ip>:25`) and put one internal TCP VIP/NLB or DNS name in front of both nodes for equipment that supports only one SMTP server address. The VIP, health check, DNS and firewall are infrastructure responsibilities; kc2t itself has no data plane and only binds its node address. When a local MTA already owns `127.0.0.1:25` on a node, bind the node address explicitly rather than `0.0.0.0:25`. The shipped systemd unit grants `CAP_NET_BIND_SERVICE`; a custom unit must add `AmbientCapabilities=CAP_NET_BIND_SERVICE` and `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`. Optional SMTP AUTH is negotiated inside the same plain TCP session and does not change this routing: the shared credentials are configured on both nodes, and the port still must not be published through the HTTP proxy or the tunnel. Do not confuse this listener with the HTTP `KC2T_HTTP_ADDR`/Angie contract above.
+
 ## Which forwarding headers kc2t trusts
 
 `KC2T_TRUSTED_PROXIES` is a comma- or whitespace-separated CIDR list. Bare IP addresses without a mask are rejected at startup. Host bits are masked, and an IPv4-mapped IPv6 prefix is normalized to IPv4.
@@ -114,11 +118,11 @@ Single-node installations keep `service_url=http://127.0.0.1:8080` with the defa
 
 ## HA boundaries
 
-HTTP is active/active. Both nodes use the same `secret.key` for sealed cookies and the same PostgreSQL database for challenges, reset state, audit and leases. Only `telegram-poller`, queued delivery and retention have one lease owner with an epoch. A lost lease stops background work; it does not make HTTP passive.
+HTTP is active/active. Both nodes use the same `secret.key` for sealed cookies and the same PostgreSQL database for challenges, reset state, audit and leases. Only `telegram-poller`, queued delivery and retention have one lease owner with an epoch. A lost lease stops background work; it does not turn HTTP passive.
 
 Keycloak active/active uses Infinispan/JGroups and its shared database. Its SSO session is separate from the kc2t sealed cabinet session. An active Keycloak SSO cookie may skip a repeated Telegram challenge; `prompt=login` forces a fresh one. The scheme sets `browserFlow=kc2t browser` realm-wide in the realm; `prompt=login` still forces a fresh challenge when required.
 
-kc2t has no data plane. Data VIP, keepalived, NAT shim and WireGuard failover do not belong to this deployment.
+kc2t has no data plane. Data VIP, keepalived, NAT shim and WireGuard failover do not belong to this deployment. An internal TCP VIP/NLB used to give equipment one SMTP address is also infrastructure-provided and outside the kc2t service.
 
 References:
 

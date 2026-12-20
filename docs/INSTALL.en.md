@@ -78,7 +78,7 @@ CREATE USER kc2t WITH PASSWORD '<generated>';
 CREATE DATABASE kc2t OWNER kc2t;
 ```
 
-Keycloak needs its own database and user when it shares this server. Goose applies `migrations/` up to schema version 5. Keep `max_connections=200`. Keycloak defaults to a pool of up to 100 per node; set `db-pool-max-size` to 20 to 25 per Keycloak node when the service pool is 10 and two Keycloak nodes share the server. Enable TLS on the PostgreSQL listener when the database crosses an untrusted network.
+Keycloak needs its own database and user when it shares this server. Goose applies `migrations/` up to schema version 6. Keep `max_connections=200`. Keycloak defaults to a pool of up to 100 per node; set `db-pool-max-size` to 20 to 25 per Keycloak node when the service pool is 10 and two Keycloak nodes share the server. Enable TLS on the PostgreSQL listener when the database crosses an untrusted network.
 
 ## 3. Keycloak distribution
 
@@ -122,6 +122,8 @@ The deployment forms are described in [deploy/README.md](../deploy/README.en.md)
    install -m 0644 deploy/kc2t.service /etc/systemd/system/kc2t.service
    ```
 
+   The shipped `deploy/kc2t.service` unit sets `AmbientCapabilities=CAP_NET_BIND_SERVICE` and `CapabilityBoundingSet=CAP_NET_BIND_SERVICE` so the unprivileged `kc2t` user can listen on port 25 for the SMTP gateway. If you use your own unit, add both lines to its `[Service]` section, or choose a port above 1024 or remap the port.
+
 3. Install `/etc/kc2t/kc2t.env` (0600 `root:kc2t`) from `deploy/env.example` and the secret files (0600 `kc2t:kc2t`):
 
    | Secret file | Content |
@@ -135,6 +137,7 @@ The deployment forms are described in [deploy/README.md](../deploy/README.en.md)
    | `oidc-client-secret` | secret of `kc2t-cabinet` |
    | `keycloak-client-secret` | secret of `kc2t-admin` |
    | `ad-bind-password` | password of `svc-kc2t` |
+   | `smtp-auth-password` | shared SMTP AUTH password; optional, only when SMTP AUTH is enabled |
 
    The provider token is the same value as `service-token` in a separate file: `/etc/keycloak/kc2t-provider-token`, mode 0640 `keycloak:keycloak`. Keycloak cannot enter `/etc/kc2t` (0750 `root:kc2t`).
 
@@ -168,6 +171,39 @@ Layouts:
 
 `KC2T_TRUSTED_PROXIES` must contain the real source addresses of every proxy hop, including a multi-homed proxy's addresses and the node's own `/32` when a local connector uses the node address. If the list is empty, every request uses the transport peer address and all clients share one rate-limit bucket.
 
+### SMTP notification gateway
+
+`KC2T_SMTP_ADDR` is optional. Empty or unset keeps the SMTP listener off and the service behaves exactly as before. When set it must be a TCP `host:port` with a numeric port; an invalid value stops the start with an error naming `KC2T_SMTP_ADDR`.
+
+The listener binds one address on each node, normally the node's internal address on port 25. Bind the node address explicitly rather than `0.0.0.0:25` when the host already has a local MTA on `127.0.0.1:25`: a wildcard bind then conflicts with that loopback listener. Single node example:
+
+```ini
+KC2T_SMTP_ADDR=<node-ip>:25
+```
+
+Two nodes example — each node binds its own address:
+
+```ini
+# node A
+KC2T_SMTP_ADDR=<node-a-ip>:25
+# node B
+KC2T_SMTP_ADDR=<node-b-ip>:25
+```
+
+Both nodes are active/active: each can accept SMTP and writes the message to the shared PostgreSQL queue; only the lease holder runs the Telegram delivery worker. Equipment that can hold only one SMTP server address should use one stable internal endpoint in front of both nodes, for example an internal TCP VIP/NLB or a DNS name with two A records:
+
+```text
+smtp.<domain>:25 → internal TCP VIP/NLB → <node-a-ip>:25, <node-b-ip>:25
+```
+
+The TCP VIP/NLB, its health check and internal DNS are infrastructure responsibilities, not kc2t features. A DNS A-record round-robin without a TCP health-checked VIP is only a fallback: legacy equipment may cache one address and lose delivery when that node is down. The SMTP endpoint is separate from the HTTP reverse proxy: never publish port 25 through an Angie HTTP vhost or the Cloudflare Tunnel. The closed contour is the access control: bind an internal node address, allow TCP port 25 only from the equipment and monitoring hosts in the host firewall and on any internal TCP load balancer, and never expose the port to an untrusted network.
+
+The listener is plain TCP without TLS, STARTTLS or certificates. It accepts mail only for the recipient's exact AD `userPrincipalName` with a valid `kc2tTelegramId` and an activated, unblocked chat; there is no relay, no outbound SMTP and no reply path.
+
+Optional SMTP AUTH is configured with `KC2T_SMTP_AUTH_USERNAME` (the shared login, not a secret) and `KC2T_SMTP_AUTH_PASSWORD` or `KC2T_SMTP_AUTH_PASSWORD_FILE` (the shared password, never both sources). Both empty keeps AUTH off and the listener behaves as before. Only one of the two set, an unreadable or empty password file, or two password sources stops the start with an error naming the variable and without the password. With AUTH enabled, `EHLO` advertises `AUTH PLAIN LOGIN`, the server allows plain AUTH on port 25 without TLS by closed-contour decision, and `MAIL FROM` requires a successful authentication: `530 5.7.0 Authentication required` without it, `535 5.7.8 Authentication failed` for wrong credentials. The login and password are compared in constant time, and the password never appears in logs, errors, audit details or SMTP replies. There is one shared system account for all equipment, no per-user database. Set the same login and password on both nodes. Configure equipment with the internal endpoint `<smtp-host>:25` (for example the VIP/NLB DNS name), the shared username and the shared password.
+
+The listener requires the AD section and the Telegram bot token; with either missing the service refuses to start. The protocol limits are constants, not sender or content filters: message size 1 MiB, 10 recipients per message, 16 concurrent sessions, 5-minute read timeout and 30-second write timeout. The server does not advertise STARTTLS, SMTPUTF8, BINARYMIME or DSN. With AUTH disabled it does not advertise AUTH and a client that only uses `HELO`, `MAIL FROM`, `RCPT TO`, `DATA`, `RSET`, `NOOP` or `QUIT` works without any ESMTP extension; with AUTH enabled it must authenticate before `MAIL FROM`.
+
 ## 5. Realm
 
 The realm can be created in the console or from the reference template `deploy/keycloak/kc2t-realm.json.tmpl`. The supported scheme sets the realm-wide `browserFlow=kc2t browser` in every realm that uses kc2t; the template does that. No client-level flow overrides are required. Every browser-flow client in that realm then uses the kc2t flow.
@@ -186,7 +222,7 @@ The realm can be created in the console or from the reference template `deploy/k
 
 Set `kc2t.forgot.url` in every realm that uses a kc2t theme: in the Keycloak Admin Console in the Realm settings → Attributes tab, or through the Admin API by updating the realm representation's `attributes["kc2t.forgot.url"]` (the exact request is in [docs/KEYCLOAK.md](KEYCLOAK.en.md#the-artifact)). Use `https://<public-host>/forgot` with the same external hostname as `KC2T_PUBLIC_URL`. If the attribute is missing or blank, the login page hides the forgot link; the JAR has no default domain. The change takes effect on the next page render without rebuilding the JAR, running `kc.sh build` or restarting Keycloak.
 
-The top-level `auth-cookie` and `kc2t forms` entries are `ALTERNATIVE`, so a live SSO cookie can skip the password and Telegram steps. Inside `kc2t forms`, the password form and `kc2t-telegram` are `REQUIRED`: both run when that subflow is selected. Do not make `kc2t forms` `REQUIRED` next to `auth-cookie`: that disables SSO and forces the password and Telegram steps on every authorize.
+The top-level `auth-cookie` and `kc2t forms` entries are `ALTERNATIVE`, so a live SSO cookie can skip the password and Telegram steps. Inside `kc2t forms`, the password form and `kc2t-telegram` are `REQUIRED`: both run when that subflow is selected. Do not set `kc2t forms` to `REQUIRED` next to `auth-cookie`: that disables SSO and forces the password and Telegram steps on every authorize.
 
 Set `browserFlow` to `kc2t browser` realm-wide (`Realm settings → Authentication → Browser flow`). The reference template sets it in the realm representation. No client-level overrides are needed; a client that must keep the stock Keycloak flow belongs in a separate realm. The cabinet sends `prompt=login` on every authorization request, so a live SSO cookie cannot skip the Telegram step for `kc2t-cabinet`.
 
@@ -236,3 +272,4 @@ The 26.6.x line needs one file that later versions ship in the base theme: `them
 6. A recovery code completes a login and is consumed.
 7. `/tma` opens the cabinet in the Mini App after Start.
 8. In the unpacked bundle, `sha256sum -c SHA256SUMS` passes.
+9. The SMTP gateway is optional: when `KC2T_SMTP_ADDR` is set, send a message from an old SMTP client on port 25 to an activated UPN; expect `250`, one plain text Telegram message and a `sent` row in `email_messages`. An unknown UPN gets `550`. If SMTP AUTH is enabled, a client without credentials gets `530` on `MAIL FROM`, a wrong password gets `535` on `AUTH`, and the same login and password work on both nodes. On two nodes, send directly to each node and through the TCP VIP/DNS, then stop the accepting node and confirm delivery through the remaining node.

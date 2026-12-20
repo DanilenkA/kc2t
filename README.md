@@ -8,7 +8,7 @@ realm Keycloak и не зависит от portalAWG3 или другой пан
 Keycloak остаётся провайдером идентификации и хранит пароли, роли и браузерные
 сессии.
 
-Релиз: **v0.1.0**. Подписанный комплект, контрольные суммы, подпись и ключ
+Релиз: **v0.2.0**. Подписанный комплект, контрольные суммы, подпись и ключ
 релиза — в [CHANGELOG.md](CHANGELOG.md) и среди релизных ассетов.
 
 Публичный репозиторий: <https://github.com/DanilenkA/kc2t>.
@@ -34,8 +34,8 @@ OIDC. Публичная документация портала:
 | Компонент | Назначение |
 | --- | --- |
 | `kc2t-provider.jar` | Keycloak SPI: страница ожидания, опрос, форма кодов восстановления, темы входа `kc2t` и `kc2t-v2` |
-| `kc2t` | сервис на Go: API, Telegram-бот, forgot/reset, кабинет, LDAPS, Keycloak Admin API |
-| PostgreSQL | challenge, чаты, ссылки сброса, коды восстановления, аудит и lease |
+| `kc2t` | сервис на Go: API, Telegram-бот, forgot/reset, кабинет, LDAPS, Keycloak Admin API, опциональный plain SMTP-шлюз уведомлений |
+| PostgreSQL | challenge, чаты, ссылки сброса, коды восстановления, аудит, lease и очередь писем SMTP |
 | AD DS 2025 | профиль, `kc2tTelegramId`, членство в группах, сброс и смена пароля |
 | Keycloak 26.6.4–26.8.2 | realm, LDAP-федерация, OIDC-кабинет, выход из сессий |
 | Reverse proxy | Angie reverse proxy или Cloudflare Tunnel (`cloudflared`) на одном публичном HTTPS-hostname |
@@ -71,6 +71,14 @@ kc2t. Поддерживаются Angie reverse proxy и Cloudflare Tunnel (`cl
   active/active; разделяемый lease PostgreSQL с epoch даёт одного владельца для
   long polling Telegram, доставки и retention. В kc2t нет data plane, VIP и
   failover WireGuard.
+- **SMTP-шлюз для закрытого контура.** Опциональный `KC2T_SMTP_ADDR`
+  включает plain TCP-приёмник на порту 25 без TLS, relay и ответного адреса.
+  Получатель из `RCPT TO` должен совпадать с точным AD `userPrincipalName`;
+  письмо ставится в очередь PostgreSQL и доставляется в Telegram под
+  существующим lease `telegram-poller`. Опциональный `SMTP AUTH PLAIN`/`LOGIN`
+  (`KC2T_SMTP_AUTH_USERNAME` и `KC2T_SMTP_AUTH_PASSWORD` или
+  `KC2T_SMTP_AUTH_PASSWORD_FILE`) использует один общий логин и пароль;
+  вложения и inline-части игнорируются.
 - **Темы Keycloak и работа с несколькими realm.** В комплект входят обе темы
   входа `kc2t` и `kc2t-v2`, включая fallback-страницы для branding-темы без
   шаблонов kc2t. `/forgot` и `kc2tctl reset-password` принимают realm из
@@ -94,6 +102,9 @@ systemd: один узел или два узла для HA; описание �
   настройки realm и клиентов;
 - публичный hostname, DNS, сертификаты TLS, выбранный ingress (Angie reverse
   proxy или Cloudflare Tunnel), доверенные CIDR прокси и firewall хоста;
+- для SMTP-шлюза инфраструктура предоставляет внутренний TCP VIP/NLB или
+  DNS-эндпоинт и firewall; порт 25 не публикуется через Angie и Cloudflare
+  Tunnel;
 - Telegram-бот, привязка его домена, хранение токена и настройки BotFather;
 - пользователи ОС, права на файлы секретов, systemd-юниты и резервные копии
   `secret.key` и `recovery-code.key`.
@@ -119,7 +130,7 @@ URL восстановления пароля из атрибута realm `kc2t.
 
 ## Релизные ассеты
 
-В релизе поставляются `kc2t-v0.1.0-bundle.tar.gz` (и стабильный alias
+В релизе поставляются `kc2t-v0.2.0-bundle.tar.gz` (и стабильный alias
 `kc2t-bundle.tar.gz`), `SHA256SUMS`, `SHA256SUMS.sig` и `release-key.asc`.
 Проверьте подписанные контрольные суммы перед распаковкой:
 
@@ -132,8 +143,8 @@ sha256sum -c SHA256SUMS
 Затем распакуйте архив и проверьте файлы внутри:
 
 ```bash
-tar -xzf kc2t-v0.1.0-bundle.tar.gz
-cd kc2t-v0.1.0
+tar -xzf kc2t-v0.2.0-bundle.tar.gz
+cd kc2t-v0.2.0
 sha256sum -c SHA256SUMS
 ```
 

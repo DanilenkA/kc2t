@@ -7,7 +7,7 @@ service for Keycloak.** It works with AD DS over LDAPS and any Keycloak realm;
 it does not depend on portalAWG3 or another management panel. Keycloak remains
 the identity provider and keeps passwords, roles and browser sessions.
 
-Release: **v0.1.0**. See [CHANGELOG.en.md](CHANGELOG.en.md) and the release
+Release: **v0.2.0**. See [CHANGELOG.en.md](CHANGELOG.en.md) and the release
 assets for the signed bundle, checksums, signature and release key.
 
 Public repository: <https://github.com/DanilenkA/kc2t>.
@@ -32,8 +32,8 @@ Password reset page served by kc2t:
 | Component | Role |
 | --- | --- |
 | `kc2t-provider.jar` | Keycloak SPI: waiting page, polling, recovery-code form, login themes `kc2t` and `kc2t-v2` |
-| `kc2t` | Go service: API, Telegram bot, forgot/reset, cabinet, LDAPS, Keycloak Admin API |
-| PostgreSQL | challenges, chats, reset links, recovery codes, audit and leases |
+| `kc2t` | Go service: API, Telegram bot, forgot/reset, cabinet, LDAPS, Keycloak Admin API, optional plain SMTP notification gateway |
+| PostgreSQL | challenges, chats, reset links, recovery codes, audit, leases and SMTP email queue |
 | AD DS 2025 | profile, `kc2tTelegramId`, group membership, password reset and change |
 | Keycloak 26.6.4–26.8.2 | realm, LDAP federation, OIDC cabinet, session logout |
 | Reverse proxy | Angie reverse proxy or Cloudflare Tunnel (`cloudflared`) on one public HTTPS hostname |
@@ -68,6 +68,14 @@ same realm attribute `kc2t.forgot.url`.
   PostgreSQL lease with an epoch gives one owner for Telegram long polling,
   delivery and retention. There is no data plane, no VIP and no WireGuard
   failover in kc2t.
+- **SMTP gateway for a closed contour.** Optional `KC2T_SMTP_ADDR` enables a
+  plain TCP receiver on port 25 without TLS, relay or a reply path. The
+  recipient from `RCPT TO` must match the exact AD `userPrincipalName`; the
+  message is queued in PostgreSQL and delivered to Telegram under the existing
+  `telegram-poller` lease. Optional `SMTP AUTH PLAIN`/`LOGIN`
+  (`KC2T_SMTP_AUTH_USERNAME` with `KC2T_SMTP_AUTH_PASSWORD` or
+  `KC2T_SMTP_AUTH_PASSWORD_FILE`) uses one shared username and password;
+  attachments and inline parts are ignored.
 - **Keycloak themes and multi-realm operation.** Both `kc2t` and `kc2t-v2`
   login themes are bundled, including fallback pages for a branding theme that
   does not carry the kc2t templates. `/forgot` and `kc2tctl reset-password`
@@ -92,6 +100,9 @@ as with other Keycloak modules and identity-provider components:
   realm and client settings;
 - the public hostname, DNS, TLS certificates, the chosen ingress (Angie reverse
   proxy or Cloudflare Tunnel), trusted proxy CIDRs and host firewall;
+- for the SMTP gateway, the infrastructure provides an internal TCP VIP/NLB or
+  DNS endpoint and the firewall; port 25 is not published through Angie or
+  Cloudflare Tunnel;
 - the Telegram bot, its domain binding, token storage and BotFather settings;
 - operating-system users, secret-file permissions, systemd units and backups
   of `secret.key` and `recovery-code.key`.
@@ -117,7 +128,7 @@ attribute without rebuilding the JAR or running `kc.sh build`.
 
 ## Release assets
 
-A release provides `kc2t-v0.1.0-bundle.tar.gz` (and the stable alias
+A release provides `kc2t-v0.2.0-bundle.tar.gz` (and the stable alias
 `kc2t-bundle.tar.gz`), `SHA256SUMS`, `SHA256SUMS.sig` and `release-key.asc`.
 Verify the signed checksums before unpacking:
 
@@ -130,8 +141,8 @@ sha256sum -c SHA256SUMS
 Then unpack the archive and verify the files inside:
 
 ```bash
-tar -xzf kc2t-v0.1.0-bundle.tar.gz
-cd kc2t-v0.1.0
+tar -xzf kc2t-v0.2.0-bundle.tar.gz
+cd kc2t-v0.2.0
 sha256sum -c SHA256SUMS
 ```
 

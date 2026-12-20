@@ -7,15 +7,16 @@
 kc2t adds Telegram as the second factor to a Keycloak realm and owns the
 password-reset and recovery flows around it. It does not replace Keycloak: the
 passwords, roles, sessions and the browser redirect stay in Keycloak. kc2t keeps
-the Telegram binding, the confirmation state and the reset links.
+the Telegram binding, the confirmation state and the reset links. It also has an
+optional plain SMTP notification receiver for equipment in a closed contour.
 
 ## Components
 
 | Component | Runs where | Responsibility |
 | --- | --- | --- |
 | `kc2t-provider.jar` | inside Keycloak | the `kc2t-telegram` authenticator, the waiting page, polling, recovery-code form, themes `kc2t` and `kc2t-v2` |
-| `kc2t` | one process per node | plain HTTP pages, SPI API, Telegram bot, LDAPS client, Keycloak Admin client |
-| PostgreSQL | shared database | challenges, chats, reset links, recovery codes, audit, leases |
+| `kc2t` | one process per node | plain HTTP pages, SPI API, Telegram bot, LDAPS client, Keycloak Admin client, optional plain SMTP notification receiver |
+| PostgreSQL | shared database | challenges, chats, reset links, recovery codes, audit, leases, SMTP email queue |
 | AD DS 2025 | domain controllers | user profile, `kc2tTelegramId`, group membership, password write |
 | Keycloak | one or two nodes | realm, LDAP federation, OIDC provider for the cabinet, session logout |
 | Reverse proxy | Angie reverse proxy or Cloudflare Tunnel (`cloudflared`) | public HTTPS edge for Keycloak and kc2t; both options are supported |
@@ -39,6 +40,7 @@ hostname.
 | kc2t to Telegram | messages, buttons, `getUpdates` | bot token, one polling owner |
 | kc2t to AD | LDAPS bind, search, `unicodePwd` | `svc-kc2t`, limited delegation |
 | kc2t to PostgreSQL | DSN, queries | database credentials, network policy |
+| Equipment to kc2t SMTP | envelope sender, recipients, message body, optional AUTH credentials | closed contour, bind address `KC2T_SMTP_ADDR` and host firewall, plain port 25 without TLS, optional AUTH PLAIN LOGIN for one shared account, size/recipient/session limits |
 | Operator to kc2t | `kc2tctl`, metrics, probes | private listener `KC2T_ADMIN_ADDR` (`127.0.0.1:8081` by default), admin token |
 
 ## Listener contract
@@ -55,6 +57,21 @@ Keycloak SPI reach the same HTTP listener through the layout described in
   the realm execution config on both nodes;
 - node-address bind: the firewall allows only the proxy and loopback, and the
   SPI `service_url` is the address reachable from both Keycloak nodes.
+
+`KC2T_SMTP_ADDR` is a separate optional plain TCP SMTP listener, distinct from
+the HTTP listener `KC2T_HTTP_ADDR`. It is empty by default (off). In the closed
+contour it binds an explicit internal node address on port 25, usually
+`<node-ip>:25`; when a local MTA already owns `127.0.0.1:25`, do not bind
+`0.0.0.0:25`. The listener is never an HTTP proxy upstream or a tunnel origin.
+The bind address and the host firewall are its security boundary. On two nodes
+each listener binds its own node address; an internal TCP VIP/NLB or DNS name in
+front of both nodes gives equipment one stable endpoint and belongs to
+infrastructure outside kc2t: the service owns no data plane and does not create
+the VIP. The systemd unit grants `CAP_NET_BIND_SERVICE` so the process can listen
+on port 25. Optional SMTP AUTH (`KC2T_SMTP_AUTH_USERNAME` with
+`KC2T_SMTP_AUTH_PASSWORD` or `KC2T_SMTP_AUTH_PASSWORD_FILE`) adds
+`AUTH PLAIN LOGIN` for one shared system account without TLS, by closed-contour
+decision.
 
 There is no hidden NAT or DNAT in the product.
 
@@ -141,6 +158,69 @@ A login that lost its Telegram path can use a recovery code on the waiting page:
 The codes are stored as HMAC-SHA256 with `recovery-code.key`, which lives outside
 the database.
 
+## SMTP notification gateway
+
+1. Equipment and old software in the closed contour send plain SMTP to the node
+   on `KC2T_SMTP_ADDR` (port 25). The listener supports `HELO`/`EHLO`,
+   `MAIL FROM` including the empty reverse path `<>`, `RCPT TO`, `DATA`, `RSET`,
+   `NOOP`, `QUIT` and `SIZE`; it opens no outbound SMTP connection and never
+   relays a message.
+2. When SMTP AUTH is enabled (`KC2T_SMTP_AUTH_USERNAME` with
+   `KC2T_SMTP_AUTH_PASSWORD` or `KC2T_SMTP_AUTH_PASSWORD_FILE`), `EHLO`
+   advertises `AUTH PLAIN LOGIN` and the listener requires successful
+   authentication before `MAIL FROM`: `530 5.7.0 Authentication required`
+   without it, `535 5.7.8 Authentication failed` for wrong credentials. One
+   shared system account serves all equipment; the credentials are compared in
+   constant time over SHA-256, and the password never appears in a log, error or
+   SMTP reply. `RSET` keeps authentication, `QUIT` or a new connection resets
+   it. With both variables empty AUTH is off and unadvertised. AUTH runs over
+   plain TCP on port 25 without TLS by the closed-contour decision.
+3. On `RCPT TO` the full envelope address is matched against the exact AD
+   `userPrincipalName` with `FindUserByUPN`; the `mail` attribute is not used as
+   a fallback. The directory result must carry a non-empty valid
+   `kc2tTelegramId`, and `ChatByTelegramID` must return an activated, unblocked
+   chat. Any other recipient gets one neutral `550` before `DATA` and an
+   `email.rejected` audit event without the message body. A directory or chat
+   lookup outage answers `451`.
+4. On `DATA` enmime parses the MIME message into `From` (the header, else the
+   envelope sender, else an explicit marker), `To` (the header, else the
+   envelope recipients), `Subject` and the plain text body. Attachments and
+   inline parts are ignored; an HTML-only message is down-converted to plain
+   text by enmime. Headers are collapsed to one line.
+5. The Telegram text is fixed plain text:
+
+   ```text
+   From: <from>
+   To: <to>
+   Subject: <subject>
+
+   <body>
+   ```
+
+   If the result exceeds 4096 runes, it is cut by rune and ends with
+   `[truncated]`. There is no `parse_mode`, `ForceReply` or inline keyboard.
+6. One `email_messages` row per envelope recipient is inserted in one
+   transaction, and only then the server answers `250 OK`. A queue write failure
+   answers `451` with a neutral message. The text body is stored only while the
+   message is queued or failed and is cleared on successful delivery;
+   attachments are never stored.
+7. The background worker runs under the `telegram-poller` lease. It selects
+   queued rows with `attempts < 3` and `next_at <= now`, claims a row by moving
+   `next_at` into the future, sends the text through the existing bot
+   `SendText` (no second `getUpdates` consumer), and records the result. A
+   failed send retries with 5, 15 and 45 second backoff and marks the row
+   `failed` after the third attempt. A blocked bot marks the chat blocked.
+8. Both nodes may accept SMTP connections when configured, each bound to its
+   own internal address on port 25. An internal TCP VIP/NLB/DNS endpoint in
+   front of both nodes gives equipment one stable address; kc2t owns no data
+   plane and does not create that VIP. The shared PostgreSQL queue and the
+   `next_at` claim prevent two workers from sending one row; a graceful stop
+   closes the listener and leaves queued rows for the next lease holder. Audit
+   actions `email.received`, `email.delivered`, `email.failed` and
+   `email.rejected` and the `kc2t_email_*` metrics record outcomes without the
+   body. Listener limits: 1 MiB per message, 10 recipients, 16 concurrent
+   sessions, 5 minutes of read time and 30 seconds of write time.
+
 ## Cabinet session and revocation
 
 | Value | Lifetime | Storage |
@@ -158,7 +238,7 @@ browser session rechecks the login and the group. A failed recheck writes
 
 ## Data model
 
-Schema version 5. Migrations are additive; an older binary keeps serving.
+Schema version 6. Migrations are additive; an older binary keeps serving.
 
 | Table | Key fields | Purpose |
 | --- | --- | --- |
@@ -169,9 +249,11 @@ Schema version 5. Migrations are additive; an older binary keeps serving.
 | `recovery_batches`, `recovery_codes` | user key, batch, code HMAC, used time | recovery codes |
 | `audit` | ts, realm, user key, username, challenge id, action, details, ip | decisions and access checks |
 | `leases` | name, owner, epoch, acquired, renewed, expires | background role |
+| `email_messages` | id, user key, UPN, username, Telegram id, envelope sender, From/To headers, subject, body, source IP, `received_at`, status, `attempts`, `next_at`, `last_error`, `sent_at` | inbound SMTP notification queue |
 
-Retention: challenges 30 days, audit 365 days, deliveries 7 days. A pending
-challenge is never removed.
+Retention: challenges 30 days, audit 365 days, deliveries 7 days, email
+messages 30 days. A pending challenge is never removed; the text body of a
+delivered email message is cleared immediately after the send.
 
 ## HA and the lease
 
@@ -182,7 +264,8 @@ HTTP is active/active on both nodes. The background role is exclusive:
   the epoch;
 - the owner renews every 10 seconds and needs 30 seconds without a renewal to
   lose the role;
-- the holder runs long polling, delivery retries and retention;
+- the holder runs long polling, delivery retries, the SMTP email worker and
+  retention;
 - a graceful stop releases the role immediately; a crash costs up to 30 seconds.
 
 Two pollers with the same bot token would cause `Conflict: terminated by other
@@ -233,6 +316,16 @@ data, not as an IPv4 assertion.
 - The lease is lost: the replica stops background work; HTTP keeps serving.
 - A rate limit or a delivery problem is a soft refusal: the user sees the form or
   the wait page, and Keycloak does not count a failed login attempt.
+- SMTP AUTH is enabled and the client did not authenticate: `MAIL FROM` answers
+  `530 5.7.0 Authentication required`; wrong credentials answer
+  `535 5.7.8 Authentication failed` on `AUTH` without revealing the password.
+- SMTP recipient checks fail: an unknown UPN, missing or invalid Telegram id, or
+  an inactive/blocked chat answers a neutral `550` before `DATA`; an AD or
+  database outage answers `451`.
+- SMTP queue write fails on `DATA`: the server answers `451` and queues nothing.
+  If Telegram delivery fails after `250`, the worker retries three times (5, 15
+  and 45 seconds) and marks the row failed; there is no reply channel to the
+  sender.
 
 ## Deployment forms
 

@@ -21,6 +21,30 @@ checks are `curl -s -o /dev/null -w '%{http_code}' https://<public-host>/tma`
 and the same for `/forgot`; both answer 200. Health, readiness, metrics and the
 admin API must answer 404 on the public hostname.
 
+## SMTP gateway
+
+`KC2T_SMTP_ADDR` binds one address per node, normally `<node-a-ip>:25` and
+`<node-b-ip>:25`. Check `ss -ltn` on both nodes and send a test message from
+the equipment network directly to each node address and through the
+equipment-facing internal TCP VIP/DNS name (`smtp.<domain>:25`), which must
+forward only TCP/25 to both nodes. Do not use the HTTP reverse-proxy hostname
+or the Cloudflare Tunnel for SMTP. Verify the `email_messages` row, `sent`
+status and one Telegram message; stop the accepting node and confirm the
+remaining node or VIP accepts mail and the shared PostgreSQL queue survives.
+
+When SMTP AUTH is enabled, set the same `KC2T_SMTP_AUTH_USERNAME` and the same
+password value (for example the same `/etc/kc2t/smtp-auth-password` file, mode
+0600 `kc2t:kc2t`) on both nodes, and configure the equipment with the server
+`smtp.<domain>:25`, that login and password inside the closed contour. `EHLO`
+must advertise `AUTH PLAIN LOGIN`; a client without credentials gets `530` on
+`MAIL FROM` and a wrong password gets `535` on `AUTH`. Neither the password nor
+the credentials appear in the journal or in `kc2tctl` output.
+
+The service runs as the unprivileged `kc2t` user. For binding port 25 the
+shipped `deploy/kc2t.service` sets `AmbientCapabilities=CAP_NET_BIND_SERVICE`
+and `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`; in your own unit or drop-in
+add these lines to the `[Service]` section and run `systemctl daemon-reload`.
+
 ## Which replica holds the background role
 
 ```bash
@@ -83,9 +107,10 @@ curl -fsS http://127.0.0.1:8081/readyz
 ```
 
 A binary older than the schema logs a version warning at start but keeps
-serving: the schema is additive (schema 5 adds `leases`, which an older binary
-never reads). The polling node of the older binary does not take the lease, so
-a mixed pair during a rollback delivers through the new binary only.
+serving: the schema is additive (schema 6 adds `email_messages`, schema 5 added
+`leases`; an older binary never reads those tables). The polling node of the
+older binary does not take the lease, so a mixed pair during a rollback delivers
+through the new binary only.
 
 ## Migration
 
@@ -156,6 +181,11 @@ page has to be reopened afterwards: `initData` is signed with the old token.
 Rotate the SPI token by writing the same new value to
 `/etc/kc2t/service-token` and `/etc/keycloak/kc2t-provider-token` on a node,
 then restart `kc2t` and Keycloak; repeat on the second node.
+
+Rotate the optional shared SMTP AUTH password by writing the same new value to
+`/etc/kc2t/smtp-auth-password` (mode 0600 `kc2t:kc2t`) on both nodes and
+restarting both, then update the equipment configuration. Both nodes must keep
+the same login and password; the service never logs the password.
 
 `secret.key` and `recovery-code.key` are not rotatable in place. Rotating them
 invalidates sealed database values or stored recovery-code HMACs; treat that as

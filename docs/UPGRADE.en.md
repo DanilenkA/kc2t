@@ -15,7 +15,9 @@
 
    `MANIFEST.json` lists every file with its hash.
 
-Release v0.1.0 is signed. Verify `SHA256SUMS.sig` with `release-key.asc` and check the archive checksums with `sha256sum -c SHA256SUMS` before unpacking (see [README.md](../README.en.md#release-assets)). After unpacking, check the inner `SHA256SUMS` again.
+Release v0.2.0 is signed. Verify `SHA256SUMS.sig` with `release-key.asc` and check the archive checksums with `sha256sum -c SHA256SUMS` before unpacking (see [README.md](../README.en.md#release-assets)). After unpacking, check the inner `SHA256SUMS` again.
+
+Version 0.2.0 brings schema version 6; migration `00006` is additive and adds the `email_messages` table. The `KC2T_SMTP_*` variables are optional: without `KC2T_SMTP_ADDR` the service runs as before. If you use your own systemd unit, add `AmbientCapabilities=CAP_NET_BIND_SERVICE` and `CapabilityBoundingSet=CAP_NET_BIND_SERVICE` to its `[Service]` section so the unprivileged `kc2t` user can listen on port 25; the shipped unit already contains both lines.
 
 ## Order of a release
 
@@ -46,8 +48,9 @@ For a single-node systemd service, step 2 edits `/etc/kc2t/kc2t.env` on the same
 | 3 | `00003` | recovery batches and codes |
 | 4 | `00004` | chat timezone |
 | 5 | `00005` | leases and epoch |
+| 6 | `00006` | `email_messages` |
 
-The binary does not refuse to serve on an old schema. When the schema is behind the required version 5, it logs `database schema is behind the binary` with both versions. Apply the migration during the release; an older schema leaves new features without their tables.
+The binary does not refuse to serve on an old schema. When the schema is behind the required version 6, it logs `database schema is behind the binary` with both versions. Apply the migration during the release; an older schema leaves new features without their tables.
 
 ## Keycloak upgrade and provider changes
 
@@ -78,3 +81,4 @@ Rolling back the provider JAR is the same: restore the previous JAR, run `kc.sh 
 - Open the cabinet in the Mini App.
 - Run a password reset for a real account and a recovery-code login.
 - Check `audit` for errors in the first hour and confirm the schema version in the service log.
+- When the SMTP gateway is enabled (`KC2T_SMTP_ADDR` is set), send a message from the equipment SMTP client to an activated UPN and confirm that one Telegram message arrives and a `sent` row appears in `email_messages`.

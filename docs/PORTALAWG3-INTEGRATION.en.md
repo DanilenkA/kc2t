@@ -44,7 +44,7 @@ are separate:
   the confirmation button → kc2t. kc2t serves `/forgot`, `/forgot/wait`,
   `/reset/{token}`, `/tma` and the cabinet.
 - Database queries: portalAWG3 → PostgreSQL (schema 32), kc2t → PostgreSQL
-  (schema 5), Keycloak → its own database. The components do not share a schema
+  (schema 6), Keycloak → its own database. The components do not share a schema
   and do not read each other's database.
 
 | Component | Data owner | Responsibility |
@@ -329,7 +329,7 @@ Client IP:
 - Keycloak session availability depends on its Infinispan/JGroups cluster and
   shared Keycloak database; this does not guarantee the kc2t lease. A Keycloak
   SSO session and a sealed kc2t cabinet session are not interchangeable.
-- kc2t uses schema 5 (`00001`…`00005`), portalAWG3 uses schema 32. These are
+- kc2t uses schema 6 (`00001`…`00006`), portalAWG3 uses schema 32. These are
   separate migrations and separate release boundaries; rolling back the portal
   schema does not roll back kc2t and vice versa.
 - kc2t migrations are run by one one-shot migrator;

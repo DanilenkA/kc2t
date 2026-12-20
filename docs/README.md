@@ -24,21 +24,21 @@ kc2t, а [интеграция с portalAWG3](PORTALAWG3-INTEGRATION.md) пок�
 ## С чего начать
 
 - [INSTALL](INSTALL.md) — подготовка AD DS, PostgreSQL, Keycloak, сервис kc2t,
-  объекты realm и контракты listener.
+  объекты realm, контракты listener и SMTP-шлюз.
 - [REVERSE-PROXY](REVERSE-PROXY.md) — один публичный hostname с Angie,
   Cloudflared или прямым origin, доверенные прокси, заголовки и `service_url`
   SPI.
 - [KEYCLOAK](KEYCLOAK.md) — JAR провайдера, темы, browser flow, работа с
   несколькими realm и обновления.
-- [OPERATIONS](OPERATIONS.md) — топология HA, lease/epoch, drain, резервное
-  копирование, ротация ключей и известные ограничения.
+- [OPERATIONS](OPERATIONS.md) — топология HA, lease/epoch, drain, очередь SMTP,
+  резервное копирование, ротация ключей и известные ограничения.
 - [ADMIN](ADMIN.md) — `kc2tctl`, сброс пароля, аудит и коды восстановления.
 - [SECURITY](SECURITY.md) — границы доверия, секреты, PII, отзыв и ограничения
   частоты.
 - [TELEGRAM](TELEGRAM.md) — BotFather, Mini App, `initData` и ограничения Bot
   API.
 - [ARCHITECTURE](ARCHITECTURE.md) — компоненты, потоки входа/сброса/кабинета,
-  модель данных и поверхность API.
+  SMTP-шлюз, модель данных и поверхность API.
 - [TROUBLESHOOTING](TROUBLESHOOTING.md) — типовые ошибки и проверки.
 - [UPGRADE](UPGRADE.md) — версии схемы, порядок релиза и откат.
 - [PORTALAWG3-INTEGRATION](PORTALAWG3-INTEGRATION.md) — опциональная интеграция

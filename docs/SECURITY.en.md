@@ -27,6 +27,7 @@ The trust boundaries and the request paths are in
 | Compromised service account | `svc-kc2t` can reset and change passwords inside the delegated user OU only. It cannot write `pwdLastSet` and has no generic write on the domain |
 | Replay of Mini App data | `initData` is HMAC-signed with the bot token, `auth_date` must be no older than 5 minutes, and the clock tolerance is 60 seconds |
 | Forged client address | Forwarding headers are accepted only from `KC2T_TRUSTED_PROXIES`; an untrusted peer cannot choose its audit IP or rate-limit bucket |
+| Spoofed SMTP sender or relay abuse | The SMTP listener is inbound only, accepts no relay and sends no outbound mail; it binds an internal address in the closed contour behind the host firewall, optionally requires AUTH PLAIN LOGIN with one shared system account, and only accepts an exact AD `userPrincipalName` with a valid Telegram binding and activated chat |
 
 ## Fail closed
 
@@ -50,6 +51,7 @@ attempt in Keycloak. The user sees the form or the wait page again.
 | Recovery-code HMAC key | `/etc/kc2t/recovery-code.key` 0600 | the service |
 | Admin API token | `/etc/kc2t/admin-token` 0600 | `kc2tctl` and the service |
 | Telegram bot token | `/etc/kc2t/telegram-bot-token` 0600 | the service only |
+| SMTP AUTH password | `/etc/kc2t/smtp-auth-password` 0600 (optional) | the service only |
 | Client secrets | `/etc/kc2t/oidc-client-secret`, `/etc/kc2t/keycloak-client-secret` 0600 | the service |
 | AD bind password | `/etc/kc2t/ad-bind-password` 0600 | the service |
 
@@ -68,7 +70,8 @@ new value goes to both replicas and the service restarts.
 The admin API has its own token. Without it, `/admin/v1/*` answers 503 while
 `/metrics` and the probes stay available.
 
-Rotation procedures for the bot, SPI, admin, client and AD secrets are in
+Rotation procedures for the bot, SPI, admin, client and AD secrets and the shared
+SMTP AUTH password are in
 [docs/OPERATIONS.md](OPERATIONS.en.md#secret-rotation).
 
 ## Service account
@@ -94,10 +97,12 @@ The service stores:
 | `password_resets` | challenge reference, status, attempts, expiry | with the challenge |
 | `audit` | actor, action, details, timestamp, IP | 365 days |
 | `leases` | owner, epoch, expiry | replaced in place |
+| `email_messages` | UPN, username, Telegram id, envelope sender, From/To headers, subject, body, source IP, status, attempts | 30 days; body cleared on delivery |
 
-The delivery rows are kept for 7 days. A pending challenge is never removed by
-the sweep, so a stale row cannot hide behind retention while its Telegram message
-is still alive.
+The delivery rows are kept for 7 days; `email_messages` rows are kept for 30
+days and the body is cleared after successful delivery. A pending challenge is
+never removed by the sweep, so a stale row cannot hide behind retention while its
+Telegram message is still alive.
 
 Password values, recovery codes in clear and bot tokens are never stored.
 Recovery codes are stored as HMAC-SHA256 with a key outside the database.
@@ -137,6 +142,60 @@ on loopback, and public proxies reject health, metrics and admin routes.
 Password-reset and fallback responses carry `Cache-Control: no-store`; public
 pages send a strict CSP with `style-src 'self'`. The full contract is in
 [docs/REVERSE-PROXY.md](REVERSE-PROXY.en.md).
+
+## SMTP notification gateway
+
+The optional SMTP listener (`KC2T_SMTP_ADDR`) is plain TCP on port 25 without
+TLS, STARTTLS or certificates. It is intended only for equipment in a closed
+network segment: the closed contour, the internal node bind and the host firewall
+are the access control for the listener. Restrict TCP port 25 to the equipment
+and monitoring hosts with the host firewall and bind an explicit internal node
+address (not `0.0.0.0:25` when a local MTA owns `127.0.0.1:25`). On two nodes each
+listener binds its own node address; if an internal TCP VIP/NLB gives equipment
+one stable endpoint, it must be reachable only from the closed equipment
+networks and pass only TCP/25 to the two node addresses. Never publish the port
+through Angie or the Cloudflare Tunnel and never expose it to an untrusted
+network.
+
+- **Optional AUTH.** `KC2T_SMTP_AUTH_USERNAME` with
+  `KC2T_SMTP_AUTH_PASSWORD` or `KC2T_SMTP_AUTH_PASSWORD_FILE` enables
+  `AUTH PLAIN LOGIN` for one shared system account; both empty keeps AUTH off
+  and unadvertised. AUTH runs on plain port 25 without TLS by the closed-contour
+  decision, so the shared password has the protection of the network boundary;
+  use a dedicated password and never reuse another service credential. The
+  login and password are compared in constant time over SHA-256. With AUTH
+  enabled, `MAIL FROM` refuses an unauthenticated session with
+  `530 5.7.0 Authentication required`, wrong credentials get
+  `535 5.7.8 Authentication failed`, `RSET` keeps the session authenticated and
+  `QUIT` or a new connection resets it. The password is never written to logs, errors, audit
+  details or SMTP replies; an error only names the variable. Rotation of the
+  shared password is described in
+  [docs/OPERATIONS.md](OPERATIONS.en.md#secret-rotation).
+- **No relay and no reply.** The service accepts a message only for local
+  delivery to a Telegram chat. It never opens an outbound SMTP connection,
+  never forwards to another host, and has no reply path, `ForceReply` button
+  or second `getUpdates` consumer.
+- **Recipient allow check.** `RCPT TO` must name the exact AD
+  `userPrincipalName` of a user with a non-empty valid `kc2tTelegramId` and an
+  activated, unblocked chat; the `mail` attribute is not used as a fallback. The
+  SMTP reply is one neutral `550` for every permanent refusal, so a client
+  cannot tell an unknown user from a missing ID, inactive chat or blocked bot.
+  The internal reason is kept in the `email.rejected` audit event and the
+  metrics label; it carries no body.
+- **No attachments, no markup.** MIME attachments, inline images and other
+  non-text parts are discarded and never stored or sent. An HTML-only message
+  is converted to plain text. The Telegram text is fixed plain text with
+  `From:`, `To:` and `Subject:` lines, capped at 4096 runes.
+- **Body handling.** The message body is never written to logs or audit
+  details. It is stored only in `email_messages` while the message waits for
+  delivery or after a failed attempt; a successful delivery clears the body
+  immediately and removes all triggers from the Telegram message. Audit events
+  and metrics carry metadata, source IP and outcome only, with no message body
+  and no token.
+- **Resource limits.** The listener caps a message at 1 MiB, 10 recipients, 16
+  concurrent sessions, 5 minutes of read time and 30 seconds of write time.
+  These protocol limits are constants, not sender or content filters; there
+  are no filter rules or spambox.
 
 ## Telegram takeover
 

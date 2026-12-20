@@ -2,8 +2,39 @@
 
 [Русский](CHANGELOG.md) | English
 
-## Unreleased
+## v0.2.0 (2026-12-20)
 
+- SMTP notification gateway: optional `KC2T_SMTP_ADDR` starts a plain TCP
+  SMTP receiver for the closed contour (port 25, no TLS, certificates or
+  relay). The systemd unit gives the service `CAP_NET_BIND_SERVICE` to bind
+  port 25; on two nodes the shared endpoint is an internal TCP VIP/NLB or DNS
+  (infrastructure, not an HTTP proxy or tunnel). Optional SMTP AUTH
+  `PLAIN`/`LOGIN` is enabled by `KC2T_SMTP_AUTH_USERNAME` with
+  `KC2T_SMTP_AUTH_PASSWORD` or `KC2T_SMTP_AUTH_PASSWORD_FILE` for one shared
+  system account; if both the username and password are empty, AUTH is off and
+  unadvertised in `EHLO`. If only one of the AUTH variables is set, the
+  password file is unreadable or empty, or both password sources are given,
+  startup fails with an error that names the variable and contains no password.
+  With AUTH enabled, `MAIL FROM` requires a successful authentication
+  (`530 5.7.0` without it, `535 5.7.8` for wrong credentials), credentials
+  compare in constant time, `RSET` keeps the session authenticated until `QUIT`
+  or a new connection, and the password never reaches logs, errors or SMTP
+  replies. The envelope recipient from `RCPT TO` is matched against the exact
+  AD `userPrincipalName`; the `mail` attribute is never a fallback, and the
+  user needs a valid non-empty `kc2tTelegramId` and an activated, unblocked
+  chat. New messages are queued in PostgreSQL as one row per recipient in one
+  transaction before `250 OK`; unknown or unbound recipients get a neutral
+  `550` before `DATA`, and a queue write failure gets `451`. Attachments and
+  inline images are ignored, HTML-only mail is converted to plain text, and
+  the Telegram text (the fixed `From:`/`To:`/`Subject:` lines plus the body)
+  is truncated to 4096 runes with `[truncated]`. A worker under the existing
+  `telegram-poller` lease claims a row through `next_at` and sends it with the
+  existing bot `SendText` (no reply path, no second `getUpdates` consumer),
+  retries with 5, 15 and 45 second backoff and marks the row `failed` after
+  three attempts; the body is cleared after delivery. Audit events
+  `email.received`, `email.delivered`, `email.failed`, `email.rejected` and
+  metrics `kc2t_email_*` never carry the body. Schema 6: `00006` adds
+  `email_messages`; the retention sweep removes rows older than 30 days.
 - Telegram delivery claims the challenge row in PostgreSQL before sending, so
   the request that creates a challenge and the delivery worker of another
   replica send one message instead of two; if the claim is lost, the response

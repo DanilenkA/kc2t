@@ -23,20 +23,20 @@ Password reset page:
 ## Start here
 
 - [INSTALL](INSTALL.en.md) — AD DS preparation, PostgreSQL, Keycloak, the kc2t
-  service, realm objects and listener contracts.
+  service, realm objects, listener contracts and the SMTP gateway.
 - [REVERSE-PROXY](REVERSE-PROXY.en.md) — one public hostname with Angie,
   Cloudflared or direct origin, trusted proxies, headers and SPI `service_url`.
 - [KEYCLOAK](KEYCLOAK.en.md) — provider JAR, themes, browser flow, multi-realm
   operation and upgrades.
-- [OPERATIONS](OPERATIONS.en.md) — HA topology, lease/epoch, drain, backup, key
-  rotation and known limitations.
+- [OPERATIONS](OPERATIONS.en.md) — HA topology, lease/epoch, drain, SMTP queue,
+  backup, key rotation and known limitations.
 - [ADMIN](ADMIN.en.md) — `kc2tctl`, password reset, audit and recovery codes.
 - [SECURITY](SECURITY.en.md) — trust boundaries, secrets, PII, revocation and
   rate limits.
 - [TELEGRAM](TELEGRAM.en.md) — BotFather, the Mini App, `initData` and Bot API
   limits.
 - [ARCHITECTURE](ARCHITECTURE.en.md) — components, login/reset/cabinet flows,
-  data model and API surface.
+  SMTP gateway, data model and API surface.
 - [TROUBLESHOOTING](TROUBLESHOOTING.en.md) — common errors and checks.
 - [UPGRADE](UPGRADE.en.md) — schema versions, release order and rollback.
 - [PORTALAWG3-INTEGRATION](PORTALAWG3-INTEGRATION.en.md) — optional OIDC

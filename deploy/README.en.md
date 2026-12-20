@@ -21,6 +21,19 @@ defaults and the file-based alternative for each secret. The full installation
 walkthrough is in [docs/INSTALL.md](../docs/INSTALL.en.md); proxy and listener
 details are in [docs/REVERSE-PROXY.md](../docs/REVERSE-PROXY.en.md).
 
+## SMTP gateway (optional)
+
+`deploy/env.example` carries `KC2T_SMTP_ADDR`, `KC2T_SMTP_AUTH_USERNAME` and
+`KC2T_SMTP_AUTH_PASSWORD`/`KC2T_SMTP_AUTH_PASSWORD_FILE`. Leave `KC2T_SMTP_ADDR`
+empty to keep the SMTP listener off. On a single node set
+`KC2T_SMTP_ADDR=<node-ip>:25`. On two nodes each node listens on its own
+internal address on port 25 (`<node-a-ip>:25` and `<node-b-ip>:25`), with an
+internal TCP VIP/NLB or DNS name in front of both nodes for the equipment. Never
+publish port 25 through Angie or Cloudflare Tunnel. The closed-contour firewall
+allows TCP/25 only from equipment and monitoring hosts. Details are in
+[docs/INSTALL.md](../docs/INSTALL.en.md#smtp-notification-gateway) and
+[docs/REVERSE-PROXY.md](../docs/REVERSE-PROXY.en.md#smtp-endpoint-and-two-nodes).
+
 ## Prerequisites
 
 | Component | Version | Notes |
@@ -66,6 +79,12 @@ sha256sum -c SHA256SUMS
    install -d -m 0700 -o kc2t -g kc2t /var/lib/kc2t
    install -m 0644 deploy/kc2t.service /etc/systemd/system/kc2t.service
    ```
+
+   The unit runs the service as `kc2t` and includes
+   `AmbientCapabilities=CAP_NET_BIND_SERVICE` and
+   `CapabilityBoundingSet=CAP_NET_BIND_SERVICE` so the unprivileged process
+   can listen on port 25 for the SMTP gateway. If you use your own unit or
+   drop-in, add these lines to the `[Service]` section.
 
 2. Copy the provider JAR into Keycloak and rebuild the distribution:
 
@@ -176,6 +195,7 @@ has one holder at a time.
 | `/etc/kc2t/telegram-bot-token` | 0600 | `kc2t:kc2t` |
 | `/etc/kc2t/oidc-client-secret`, `keycloak-client-secret` | 0600 | `kc2t:kc2t` |
 | `/etc/kc2t/ad-bind-password` | 0600 | `kc2t:kc2t` |
+| `/etc/kc2t/smtp-auth-password` | 0600 | `kc2t:kc2t` |
 | `/etc/keycloak/kc2t-provider-token` | 0640 | `keycloak:keycloak` |
 | `/opt/keycloak/providers/kc2t-provider.jar` | 0644 | `keycloak:keycloak` |
 | `/var/lib/kc2t/` | 0700 | `kc2t:kc2t` |

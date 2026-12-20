@@ -43,7 +43,7 @@ portalAWG3 --OIDC--> Keycloak --kc2t provider--> kc2t
 - Telegram confirmation/reset: kc2t → Telegram Bot API → чат пользователя;
   approve или кнопка подтверждения → kc2t. Страницы `/forgot`, `/forgot/wait`,
   `/reset/{token}`, `/tma` и кабинет обслуживает kc2t.
-- Запросы к БД: portalAWG3 → PostgreSQL (схема 32), kc2t → PostgreSQL (схема 5),
+- Запросы к БД: portalAWG3 → PostgreSQL (схема 32), kc2t → PostgreSQL (схема 6),
   Keycloak → своя БД. Компоненты не делят схему и не читают базу друг друга.
 
 | Компонент | Владелец данных | Ответственность |
@@ -321,7 +321,7 @@ Client IP:
 - Доступность сессий Keycloak зависит от его кластера Infinispan/JGroups и общей
   БД Keycloak; это не гарантия lease kc2t. SSO-сессия Keycloak и sealed-сессия
   кабинета kc2t не взаимозаменяемы.
-- kc2t использует schema 5 (`00001`…`00005`), portalAWG3 — schema 32. Это
+- kc2t использует schema 6 (`00001`…`00006`), portalAWG3 — schema 32. Это
   разные миграции и разные release-границы; откат схемы портала не откатывает
   kc2t и наоборот.
 - Миграции kc2t запускает один one-shot migrator;
